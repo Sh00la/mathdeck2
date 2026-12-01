@@ -22,6 +22,9 @@ export const tokens = {
     hairlineStrong: 'rgba(245, 247, 255, 0.24)',
     ambientGlowA: 'rgba(123, 108, 255, 0.14)',
     ambientGlowB: 'rgba(61, 220, 151, 0.08)',
+    cardDimOverlay: 'rgba(15, 27, 61, 0.24)',
+    slotFill: 'rgba(15, 27, 61, 0.28)',
+    slotDashedBorder: 'rgba(169, 182, 224, 0.42)',
   },
   radii: {
     sm: 8,
@@ -39,6 +42,8 @@ export const tokens = {
   },
   shadows: {
     card: '0 6px 14px rgba(0, 0, 0, 0.28)',
+    cardExposed:
+      '0 0 0 2px rgba(245, 247, 255, 0.78), 0 0 14px rgba(123, 108, 255, 0.42), 0 6px 14px rgba(0, 0, 0, 0.28)',
     buttonPrimary: '0 5px 0 rgba(0, 0, 0, 0.30), 0 10px 22px rgba(0, 0, 0, 0.26)',
     buttonPrimaryPressed: '0 2px 0 rgba(0, 0, 0, 0.30), 0 4px 10px rgba(0, 0, 0, 0.22)',
     panel: '0 16px 36px rgba(0, 0, 0, 0.36)',
@@ -69,6 +74,9 @@ const CSS_VAR_MAP: Record<string, string> = {
   '--md-hairline-strong': tokens.colors.hairlineStrong,
   '--md-ambient-glow-a': tokens.colors.ambientGlowA,
   '--md-ambient-glow-b': tokens.colors.ambientGlowB,
+  '--md-card-dim': tokens.colors.cardDimOverlay,
+  '--md-slot-fill': tokens.colors.slotFill,
+  '--md-slot-border': tokens.colors.slotDashedBorder,
   '--md-radius-sm': `${tokens.radii.sm}px`,
   '--md-radius-md': `${tokens.radii.md}px`,
   '--md-radius-lg': `${tokens.radii.lg}px`,
@@ -80,6 +88,7 @@ const CSS_VAR_MAP: Record<string, string> = {
   '--md-space-6': `${tokens.spacing[6]}px`,
   '--md-space-8': `${tokens.spacing[8]}px`,
   '--md-shadow-card': tokens.shadows.card,
+  '--md-shadow-card-exposed': tokens.shadows.cardExposed,
   '--md-shadow-button': tokens.shadows.buttonPrimary,
   '--md-shadow-button-pressed': tokens.shadows.buttonPrimaryPressed,
   '--md-shadow-panel': tokens.shadows.panel,
