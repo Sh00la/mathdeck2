@@ -13,8 +13,16 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('home');
 
   return (
-    <div className="min-h-dvh w-full bg-[#111318] text-zinc-100 flex justify-center">
-      <div className="w-full max-w-[480px] min-h-dvh flex flex-col">
+    <div className="md-bg-gradient relative min-h-dvh w-full overflow-x-hidden text-[var(--md-text)] flex justify-center">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden"
+      >
+        <div className="md-ambient-a absolute -inset-1/4" />
+        <div className="md-ambient-b absolute -inset-1/4" />
+      </div>
+
+      <div className="relative z-10 flex min-h-dvh w-full max-w-[480px] flex-col">
         {screen === 'home' ? (
           <HomeScreen onPlay={() => setScreen('game')} />
         ) : (
