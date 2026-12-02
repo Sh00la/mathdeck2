@@ -21,9 +21,56 @@ import {
   submitToTarget,
 } from '../../game/rules';
 import { detectDeadEnd, getOptimalHint, solve } from '../../game/solver';
+import {
+  QUEST_WORLDS,
+  getQuestDifficultyConfig,
+  getQuestLevelSeed,
+  getWorldCompletedCount,
+  getWorldStars,
+  isLevelUnlocked,
+  isWorldUnlocked,
+  type QuestSave,
+} from '../../game/worlds';
+import {
+  buildDailyShareText,
+  createDefaultDailySave,
+  generateDailyLevel,
+  getDailyDifficultyConfig,
+  getEffectiveStreak,
+  getPuzzleNumber,
+  getRecentDailyCalendar,
+  getUtcDateKey,
+  recordDailyScoredAttempt,
+} from '../../game/daily';
+import {
+  TUTORIAL_LESSONS,
+} from '../../game/tutorial';
 import type { GameState } from '../../game/types';
 import { GameProvider, useGame } from '../../state/gameStore';
+import {
+  SAVE_KEY,
+  calculateCoinReward,
+  loadSave,
+  markCoachMarkSeen,
+  markLessonCompleted,
+  markTutorialCompleted,
+  migrate,
+  recordDailyResult,
+  recordLevelWin,
+  recordQuestLevelWin,
+  resetProgress,
+} from '../../state/save';
+import { SettingsProvider } from '../../state/settingsStore';
+import {
+  CoachMarkModal,
+  DailyResultScreen,
+  LoseScreen,
+  TutorialOverlay,
+  WinScreen,
+} from '../components';
+import { DailyScreen } from './DailyScreen';
 import { GameBoard } from './GameScreen';
+import { LearnScreen } from './LearnScreen';
 
 interface TestCaseResult {
   name: string;
@@ -525,6 +572,364 @@ function runSelfTests(): TestCaseResult[] {
     );
   }
 
+  // 27. Coin reward & New best save persistence
+  const coins3Par = calculateCoinReward(3, 12, 12);
+  const coins3BeatPar = calculateCoinReward(3, 11, 12);
+  const coins2 = calculateCoinReward(2, 13, 12);
+  const coins1 = calculateCoinReward(1, 16, 12);
+
+  let saveBackup: string | null = null;
+  let savePass = false;
+  let saveDetail = '';
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+    const first = recordLevelWin('easy:999', 15, coins1);
+    const worse = recordLevelWin('easy:999', 16, coins1);
+    const better = recordLevelWin('easy:999', 12, coins3Par);
+    const reloaded = loadSave();
+    savePass =
+      coins3Par === 30 &&
+      coins3BeatPar === 35 &&
+      coins2 === 20 &&
+      coins1 === 10 &&
+      first.isNewBest === false &&
+      first.save.coins === 10 &&
+      worse.isNewBest === false &&
+      worse.save.bestMoves['easy:999'] === 15 &&
+      better.isNewBest === true &&
+      better.save.bestMoves['easy:999'] === 12 &&
+      reloaded.coins === 50;
+    saveDetail = `coins=[${coins3Par},${coins3BeatPar},${coins2},${coins1}], total=${reloaded.coins}, newBest=${better.isNewBest}`;
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+  check(
+    'Coin reward (10/star + 5 beat par) and New best! save persistence work',
+    savePass,
+    saveDetail
+  );
+
+  // 28. Quest campaign worlds, deterministic seeds, unlock thresholds, & save migration/reset
+  const all10WorldsOk =
+    QUEST_WORLDS.length === 10 &&
+    QUEST_WORLDS[0].name === 'Warm-Up Valley' &&
+    QUEST_WORLDS[9].name === 'The Grand Mathdeck' &&
+    getQuestLevelSeed(1, 1) === 1001 &&
+    getQuestLevelSeed(10, 30) === 10030;
+
+  const mockQuest19: QuestSave = { 1: {} };
+  for (let l = 1; l <= 19; l++) {
+    mockQuest19[1][l] = { stars: 3, bestMoves: 8 };
+  }
+  const lockedAt19 = !isWorldUnlocked(mockQuest19, 2);
+  const mockQuest20: QuestSave = {
+    1: { ...mockQuest19[1], 20: { stars: 2, bestMoves: 10 } },
+  };
+  const unlockedAt20 =
+    isWorldUnlocked(mockQuest20, 2) &&
+    isLevelUnlocked(mockQuest20, 2, 1) &&
+    !isLevelUnlocked(mockQuest20, 2, 2) &&
+    getWorldCompletedCount(mockQuest20, 1) === 20 &&
+    getWorldStars(mockQuest20, 1) === 19 * 3 + 2;
+
+  let questSaveOk = false;
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.setItem(SAVE_KEY, '{corrupted json!!!');
+    const recovered = loadSave();
+    const migrated = migrate({ coins: 42, soundEnabled: false });
+    localStorage.removeItem(SAVE_KEY);
+    const qWin1 = recordQuestLevelWin(1, 1, 2, 10, 20);
+    const qWin2 = recordQuestLevelWin(1, 1, 3, 8, 35);
+    const afterReset = resetProgress();
+    questSaveOk =
+      recovered.version === 1 &&
+      recovered.coins === 0 &&
+      migrated.version === 1 &&
+      migrated.coins === 42 &&
+      migrated.settings.muted === true &&
+      qWin1.save.quest[1]?.[1]?.stars === 2 &&
+      qWin2.isNewBest === true &&
+      qWin2.save.quest[1]?.[1]?.stars === 3 &&
+      qWin2.save.quest[1]?.[1]?.bestMoves === 8 &&
+      qWin2.save.coins === 55 &&
+      afterReset.coins === 0 &&
+      Object.keys(afterReset.quest).length === 0;
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+
+  check(
+    'Quest campaign: 10 worlds, seeds=w*1000+n, 20-level world unlock, migrate & reset',
+    all10WorldsOk && lockedAt19 && unlockedAt20 && questSaveOk,
+    `worlds=${QUEST_WORLDS.length}, locked19=${lockedAt19}, unlocked20=${unlockedAt20}, save=${questSaveOk}`
+  );
+
+  // 29. Quest level generation across all 10 worlds (level 1, 15, and 30 boss)
+  let questGenOk = true;
+  let maxQuestGenMs = 0;
+  for (const world of QUEST_WORLDS) {
+    for (const lvl of [1, 15, 30]) {
+      const cfg = getQuestDifficultyConfig(world.worldIndex, lvl);
+      const t0 = performance.now();
+      const gen = generateLevel(getQuestLevelSeed(world.worldIndex, lvl), cfg);
+      const elapsed = performance.now() - t0;
+      if (elapsed > maxQuestGenMs) maxQuestGenMs = elapsed;
+      const expectedTargets = lvl === 30 ? world.bossTargetCount : world.baseTargetCount;
+      if (
+        gen.solverResult.solvable !== true ||
+        gen.par <= 0 ||
+        gen.state.targets.length !== expectedTargets
+      ) {
+        questGenOk = false;
+      }
+    }
+  }
+  check(
+    'Quest generator: 30 sample levels (W1..W10 lvls 1/15/30 boss) solvable with expected targets',
+    questGenOk,
+    `maxGen=${maxQuestGenMs.toFixed(1)} ms`
+  );
+
+  // 30. Tutorial 5 hand-made boards are solvable & Lesson 4/5 mechanics behave as designed
+  let tutorialBoardsOk = TUTORIAL_LESSONS.length === 5;
+  const parList: number[] = [];
+  for (const lesson of TUTORIAL_LESSONS) {
+    const initial = lesson.createInitialState();
+    const res = solve(initial);
+    if (res.solvable !== true || !res.parMoves || res.parMoves <= 0) {
+      tutorialBoardsOk = false;
+    }
+    parList.push(res.parMoves ?? -1);
+  }
+  // Verify Lesson 4 path: draw -> clear 9+1 -> park 4 -> clear 6+4 = won
+  let l4 = TUTORIAL_LESSONS[3].createInitialState();
+  l4 = drawFromStock(l4);
+  l4 = submitToTarget(selectCard(selectCard(l4, 't4-9'), 't4-1'), 0).state;
+  l4 = parkToFreeCell(selectCard(l4, 't4-4'), 0).state;
+  l4 = submitToTarget(selectCard(selectCard(l4, 't4-6'), 't4-4'), 0).state;
+  const l4PlayOk = l4.status === 'won' && l4.movesUsed === 4;
+
+  // Verify Lesson 5 triggers momentum on 3rd clear
+  let l5 = TUTORIAL_LESSONS[4].createInitialState();
+  l5 = submitToTarget(selectCard(l5, 't5-a'), 0).state;
+  l5 = submitToTarget(selectCard(l5, 't5-b'), 1).state;
+  const l5Third = submitToTarget(selectCard(l5, 't5-c'), 0);
+  const l5Fourth = submitToTarget(selectCard(l5Third.state, 't5-d'), 1);
+  const l5PlayOk =
+    l5Third.momentumTriggered === true &&
+    l5Third.state.movesLeft === 3 &&
+    l5Fourth.state.status === 'won';
+
+  check(
+    'Tutorial: 5 hand-made boards solvable; Lesson 4 needs draw+park; Lesson 5 triggers Momentum',
+    tutorialBoardsOk && l4PlayOk && l5PlayOk,
+    `pars=[${parList.join(',')}], l4Won=${l4PlayOk}, l5Momentum=${l5PlayOk}`
+  );
+
+  // 31. Learn progress & coach-mark persistence
+  let learnSaveOk = false;
+  let learnDetail = '';
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+    const fresh = migrate({});
+    const afterL1 = markLessonCompleted(1);
+    const afterCoach = markCoachMarkSeen('wild');
+    const afterSkip = markTutorialCompleted();
+    const reloaded = loadSave();
+    learnSaveOk =
+      fresh.learn.tutorialCompleted === false &&
+      fresh.learn.completedLessons.length === 0 &&
+      afterL1.learn.completedLessons.includes(1) &&
+      afterCoach.learn.seenCoachMarks.includes('wild') &&
+      afterSkip.learn.tutorialCompleted === true &&
+      reloaded.learn.tutorialCompleted === true &&
+      reloaded.learn.completedLessons.includes(1) &&
+      reloaded.learn.seenCoachMarks.includes('wild');
+    learnDetail = `completed=${reloaded.learn.completedLessons.join(',')}, seen=${reloaded.learn.seenCoachMarks.join(',')}, done=${reloaded.learn.tutorialCompleted}`;
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+  check(
+    'Learn progress: tutorialCompleted, completedLessons, and seenCoachMarks persist',
+    learnSaveOk,
+    learnDetail
+  );
+
+  // 32. Daily Deck: same date produces identical board; two different dates differ; weekday rotation & puzzle number
+  const dDec1 = 20261201; // Tue -> Easy, #1
+  const dDec2 = 20261202; // Wed -> Medium, #2
+  const dDec4 = 20261204; // Fri -> Hard
+  const dDec6 = 20261206; // Sun -> Sunday Mixed with specials
+  const genA1 = generateDailyLevel(dDec1);
+  const genA2 = generateDailyLevel(dDec1);
+  const genB = generateDailyLevel(dDec2);
+  const genFri = generateDailyLevel(dDec4);
+  const genSun = generateDailyLevel(dDec6);
+  const sundayCards = [
+    ...genSun.state.columns.flat(),
+    ...genSun.state.stock,
+    ...(genSun.state.waste ? [genSun.state.waste] : []),
+  ];
+  const dailyBoardsOk =
+    getUtcDateKey(new Date(Date.UTC(2026, 11, 1, 23, 59))) === 20261201 &&
+    getPuzzleNumber(dDec1) === 1 &&
+    getPuzzleNumber(dDec2) === 2 &&
+    getDailyDifficultyConfig(dDec1).id === 'easy' &&
+    getDailyDifficultyConfig(dDec2).id === 'medium' &&
+    getDailyDifficultyConfig(dDec4).id === 'hard' &&
+    getDailyDifficultyConfig(dDec6).label === 'Sunday Mixed' &&
+    JSON.stringify(genA1.state) === JSON.stringify(genA2.state) &&
+    JSON.stringify(genA1.state) !== JSON.stringify(genB.state) &&
+    genA1.solverResult.solvable === true &&
+    genFri.solverResult.solvable === true &&
+    genSun.solverResult.solvable === true &&
+    sundayCards.some((c) => c.kind && c.kind !== 'normal');
+  check(
+    'Daily Deck: identical date yields identical board, different dates differ, weekday rotation + Sun specials',
+    dailyBoardsOk,
+    `p1=${getPuzzleNumber(dDec1)}, p2=${getPuzzleNumber(dDec2)}, same=${JSON.stringify(genA1.state) === JSON.stringify(genA2.state)}, sunSpecials=${sundayCards.filter((c) => c.kind && c.kind !== 'normal').length}`
+  );
+
+  // 33. Daily Deck streak logic: missed day, same-day repeat, month change, streak freeze, & spoiler-free share text
+  const makeDailyResult = (dateKey: number, won = true) => ({
+    dateKey,
+    puzzleNumber: getPuzzleNumber(dateKey),
+    scoredAttempted: true,
+    won,
+    stars: (won ? 3 : 0) as 0 | 1 | 2 | 3,
+    movesUsed: 10,
+    par: 10,
+    bestStreak: 3,
+    cardsCleared: 14,
+    actionLog: [
+      'draw',
+      'clear',
+      'park',
+      'reject',
+      'clear',
+      'clear',
+      'draw',
+      'clear',
+      'clear',
+    ] as const,
+  });
+
+  // Month boundary: 2026-12-31 -> 2027-01-01 (consecutive +1 streak)
+  let dailyState = createDefaultDailySave();
+  dailyState = recordDailyScoredAttempt(dailyState, {
+    ...makeDailyResult(20261231),
+    actionLog: [...makeDailyResult(20261231).actionLog],
+  }).nextDaily;
+  dailyState = recordDailyScoredAttempt(dailyState, {
+    ...makeDailyResult(20270101),
+    actionLog: [...makeDailyResult(20270101).actionLog],
+  }).nextDaily;
+  const monthRollOk =
+    dailyState.currentStreak === 2 && dailyState.longestStreak === 2;
+
+  // Same-day repeat: second attempt on 2027-01-01 is ignored
+  const repeatAttempt = recordDailyScoredAttempt(dailyState, {
+    ...makeDailyResult(20270101),
+    stars: 1,
+    movesUsed: 18,
+    actionLog: ['clear'],
+  });
+  const sameDayRepeatOk =
+    repeatAttempt.countedAsFirstScored === false &&
+    repeatAttempt.nextDaily.currentStreak === 2 &&
+    repeatAttempt.nextDaily.results['20270101']?.stars === 3;
+
+  // Missed day without freeze resets effective streak to 0 and completion restarts streak at 1
+  const effectiveAfterMiss = getEffectiveStreak(dailyState, 20270103); // missed 20270102
+  const afterMissedComplete = recordDailyScoredAttempt(dailyState, {
+    ...makeDailyResult(20270103),
+    actionLog: [...makeDailyResult(20270103).actionLog],
+  }).nextDaily;
+  const missedResetOk =
+    effectiveAfterMiss === 0 &&
+    afterMissedComplete.currentStreak === 1 &&
+    afterMissedComplete.longestStreak === 2;
+
+  // Streak Freeze preserves streak over 1 missed day and consumes 1 freeze
+  const withFreeze = { ...dailyState, streakFreezes: 1 };
+  const effectiveWithFreeze = getEffectiveStreak(withFreeze, 20270103);
+  const afterFreezeWin = recordDailyScoredAttempt(withFreeze, {
+    ...makeDailyResult(20270103),
+    actionLog: [...makeDailyResult(20270103).actionLog],
+  }).nextDaily;
+  const freezeOk =
+    effectiveWithFreeze === 2 &&
+    afterFreezeWin.currentStreak === 3 &&
+    afterFreezeWin.streakFreezes === 0 &&
+    afterFreezeWin.freezeUsedDates.includes(20270102);
+
+  // Share text format & default streakFreezes === 0 in save
+  const shareText = buildDailyShareText({
+    puzzleNumber: 2,
+    stars: 3,
+    movesUsed: 10,
+    par: 10,
+    actionLog: ['clear', 'draw', 'park', 'reject', 'clear', 'clear', 'draw', 'clear', 'clear'],
+    gameUrl: 'https://mathdeck.app',
+  });
+  const shareLines = shareText.split('\n');
+  const shareOk =
+    shareLines[0] === 'Mathdeck Daily #2' &&
+    shareLines[1] === '⭐⭐⭐ 10/10' &&
+    shareLines[2] === '🟩⬜🟦🟥🟩🟩⬜🟩' &&
+    shareLines[3] === '🟩' &&
+    shareLines[4] === 'https://mathdeck.app';
+
+  let dailySaveOk = false;
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+    const freshSave = migrate({});
+    const first = recordDailyResult(
+      { ...makeDailyResult(20261202), actionLog: ['clear', 'draw'] },
+      30
+    );
+    const second = recordDailyResult(
+      { ...makeDailyResult(20261202), stars: 1, movesUsed: 19, actionLog: ['clear'] },
+      10
+    );
+    const cal14 = getRecentDailyCalendar(loadSave().daily, 20261202, 14);
+    dailySaveOk =
+      freshSave.daily.streakFreezes === 0 &&
+      first.countedAsFirstScored === true &&
+      first.save.coins === 30 &&
+      second.countedAsFirstScored === false &&
+      second.save.coins === 30 &&
+      cal14.length === 14;
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+
+  check(
+    'Daily Deck: streak handles month change, same-day repeat, missed day, freeze, share grid, and save',
+    monthRollOk && sameDayRepeatOk && missedResetOk && freezeOk && shareOk && dailySaveOk,
+    `month=${monthRollOk}, repeat=${sameDayRepeatOk}, miss=${missedResetOk}, freeze=${freezeOk}, share=${shareOk}, save=${dailySaveOk}`
+  );
+
   return results;
 }
 
@@ -616,15 +1021,261 @@ function runDeadEndEscapeDomTest(): TestCaseResult {
   }
 }
 
+function runEndScreensDomTest(): TestCaseResult {
+  const container = document.createElement('div');
+  container.style.display = 'none';
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  try {
+    flushSync(() => {
+      root.render(
+        <WinScreen
+          open
+          levelNumber={2}
+          stars={3}
+          movesUsed={11}
+          par={12}
+          bestStreak={4}
+          cardsCleared={14}
+          coinsAwarded={35}
+          isNewBest
+          onNextLevel={() => {}}
+          onReplay={() => {}}
+          onHome={() => {}}
+        />
+      );
+    });
+
+    const winText = container.textContent ?? '';
+    const winOk =
+      winText.includes('Level Complete!') &&
+      winText.includes('Perfect!') &&
+      winText.includes('New best!') &&
+      winText.includes('11 / 12') &&
+      winText.includes('Moves used / Par') &&
+      winText.includes('Best streak') &&
+      winText.includes('Cards cleared') &&
+      winText.includes('Next Level') &&
+      winText.includes('Replay');
+
+    flushSync(() => {
+      root.render(
+        <LoseScreen
+          open
+          cardsRemaining={5}
+          canRewind
+          onRetry={() => {}}
+          onRewind={() => {}}
+          onHome={() => {}}
+        />
+      );
+    });
+    flushSync(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    const loseWithRewindText = container.textContent ?? '';
+    const loseRewindOk =
+      loseWithRewindText.includes('So close!') &&
+      loseWithRewindText.includes('Cards remaining') &&
+      loseWithRewindText.includes('5') &&
+      loseWithRewindText.includes('Retry') &&
+      loseWithRewindText.includes('Rewind 5') &&
+      loseWithRewindText.includes('Home');
+
+    flushSync(() => {
+      root.render(
+        <LoseScreen
+          open
+          cardsRemaining={3}
+          canRewind={false}
+          onRetry={() => {}}
+          onRewind={() => {}}
+          onHome={() => {}}
+        />
+      );
+    });
+    const loseNoRewindText = container.textContent ?? '';
+    const loseNoRewindOk =
+      loseNoRewindText.includes('So close!') &&
+      !loseNoRewindText.includes('Rewind 5');
+
+    return {
+      name: 'WinScreen & LoseScreen render stats, New best ribbon, conditional Rewind 5, and ignore Esc',
+      passed: winOk && loseRewindOk && loseNoRewindOk,
+      detail: `win=${winOk}, loseWithRewind=${loseRewindOk}, loseNoRewind=${loseNoRewindOk}`,
+    };
+  } finally {
+    root.unmount();
+    container.remove();
+  }
+}
+
+function runLearnAndCoachMarkDomTest(): TestCaseResult {
+  const container = document.createElement('div');
+  container.style.display = 'none';
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  try {
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <LearnScreen onBackHome={() => {}} onStartLesson={() => {}} />
+        </SettingsProvider>
+      );
+    });
+    const learnText = container.textContent ?? '';
+    const learnOk =
+      learnText.includes('Pick a card') &&
+      learnText.includes('Add them up') &&
+      learnText.includes('Rules change') &&
+      learnText.includes('Stock and Free Cell') &&
+      learnText.includes('Momentum and Rewind') &&
+      learnText.includes('Rules at a glance') &&
+      learnText.includes('Wild Card') &&
+      learnText.includes('Locked Card') &&
+      learnText.includes('x + 3 = 10');
+
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <TutorialOverlay
+            lessonNumber={1}
+            totalLessons={5}
+            lessonTitle="Pick a card"
+            caption="Tap the 7 card to select it."
+            spotlightRect={new DOMRect(40, 120, 60, 80)}
+            showHand
+            allowSpotlightTap
+            showNextButton
+            nextLabel="Next"
+            skipLabel="Skip"
+            onNext={() => {}}
+            onSkip={() => {}}
+          />
+        </SettingsProvider>
+      );
+    });
+    const overlayText = container.textContent ?? '';
+    const overlayOk =
+      overlayText.includes('Lesson 1 of 5') &&
+      overlayText.includes('Tap the 7 card to select it.') &&
+      overlayText.includes('Skip') &&
+      overlayText.includes('Next');
+
+    let coachOk = true;
+    for (const [mech, expectedTitle] of [
+      ['wild', 'Wild Cards'],
+      ['lockedKey', 'Locked & Key Cards'],
+      ['algebra', 'Algebra Targets'],
+    ] as const) {
+      flushSync(() => {
+        root.render(
+          <SettingsProvider syncAudio={false}>
+            <CoachMarkModal mechanic={mech} onDismiss={() => {}} />
+          </SettingsProvider>
+        );
+      });
+      if (!(container.textContent ?? '').includes(expectedTitle)) {
+        coachOk = false;
+      }
+    }
+
+    return {
+      name: 'LearnScreen, TutorialOverlay, and CoachMarkModal render lessons, rules, and mechanic cards',
+      passed: learnOk && overlayOk && coachOk,
+      detail: `learn=${learnOk}, overlay=${overlayOk}, coach=${coachOk}`,
+    };
+  } finally {
+    root.unmount();
+    container.remove();
+  }
+}
+
+function runDailyDomTest(): TestCaseResult {
+  const container = document.createElement('div');
+  container.style.display = 'none';
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  try {
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <DailyScreen onBackHome={() => {}} onPlayDaily={() => {}} />
+        </SettingsProvider>
+      );
+    });
+    const dailyText = container.textContent ?? '';
+    const dailyScreenOk =
+      dailyText.includes('Daily Deck') &&
+      dailyText.includes('Current streak') &&
+      dailyText.includes('Longest streak') &&
+      dailyText.includes('Last 14 days') &&
+      (container.querySelector('[aria-label="14-day daily streak calendar"]')?.children.length ?? 0) === 14;
+
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <DailyResultScreen
+            open
+            result={{
+              dateKey: 20261202,
+              puzzleNumber: 2,
+              scoredAttempted: true,
+              won: true,
+              stars: 3,
+              movesUsed: 9,
+              par: 10,
+              bestStreak: 3,
+              cardsCleared: 14,
+              actionLog: ['clear', 'draw', 'park', 'reject', 'clear'],
+            }}
+            subtitle="Wed · Medium"
+            coinsAwarded={35}
+            animateReveal={false}
+            onPractice={() => {}}
+            onClose={() => {}}
+            onHome={() => {}}
+          />
+        </SettingsProvider>
+      );
+    });
+    const resText = container.textContent ?? '';
+    const resultOk =
+      resText.includes('Mathdeck Daily #2') &&
+      resText.includes('9 / 10') &&
+      resText.includes('Share Result') &&
+      resText.includes('Practise Board');
+
+    return {
+      name: 'DailyScreen & DailyResultScreen render 14-day calendar, streak, and spoiler-free result',
+      passed: dailyScreenOk && resultOk,
+      detail: `dailyScreen=${dailyScreenOk}, result=${resultOk}`,
+    };
+  } finally {
+    root.unmount();
+    container.remove();
+  }
+}
+
 export function SelfTestScreen() {
   const syncResults = useMemo(() => runSelfTests(), []);
-  const [domResult, setDomResult] = useState<TestCaseResult | null>(null);
+  const [domResults, setDomResults] = useState<TestCaseResult[]>([]);
 
   useEffect(() => {
-    setDomResult(runDeadEndEscapeDomTest());
+    setDomResults([
+      runDeadEndEscapeDomTest(),
+      runEndScreensDomTest(),
+      runLearnAndCoachMarkDomTest(),
+      runDailyDomTest(),
+    ]);
   }, []);
 
-  const results = domResult ? [...syncResults, domResult] : syncResults;
+  const results = [...syncResults, ...domResults];
   const passedCount = results.filter((r) => r.passed).length;
   const allPassed = passedCount === results.length;
 

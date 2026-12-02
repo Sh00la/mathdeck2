@@ -43,6 +43,9 @@ export interface DifficultyConfig {
   slack: number;
   targetTotalCards: number;
   specialCards?: SpecialCardConfig;
+  targetCount?: number;
+  allowedMultiples?: readonly number[];
+  featuredTargets?: AllowedTargetKind[];
 }
 
 export const DIFFICULTY_PRESETS: Record<DifficultyId, DifficultyConfig> = {
@@ -164,7 +167,10 @@ function chooseTargets(
         return { type: 'SUM_EQ', value };
       }
       case 'MULTIPLE_OF': {
-        const divisors = [3, 4, 5, 6];
+        const divisors =
+          difficulty.allowedMultiples && difficulty.allowedMultiples.length > 0
+            ? difficulty.allowedMultiples
+            : [3, 4, 5, 6];
         return { type: 'MULTIPLE_OF', value: pickRandom(rng, divisors) };
       }
       case 'PRIME':
@@ -233,6 +239,8 @@ function chooseTargets(
     return false;
   };
 
+  const desiredTargets = Math.max(1, difficulty.targetCount ?? 3);
+
   const v2Pool = allowed.filter(
     (k) =>
       k === 'BETWEEN' ||
@@ -242,39 +250,56 @@ function chooseTargets(
       k === 'ALGEBRA'
   );
 
+  if (difficulty.featuredTargets && difficulty.featuredTargets.length > 0) {
+    for (const featured of difficulty.featuredTargets) {
+      if (targets.length >= desiredTargets) break;
+      tryAdd(featured);
+    }
+  }
+
   if (difficulty.id === 'easy') {
-    tryAdd('SUM_EQ');
-    tryAdd(rng() < 0.5 ? 'EVEN' : 'ODD');
-    if (v2Pool.length > 0 && rng() < 0.5) {
+    if (targets.length < desiredTargets) tryAdd('SUM_EQ');
+    if (targets.length < desiredTargets) tryAdd(rng() < 0.5 ? 'EVEN' : 'ODD');
+    if (targets.length < desiredTargets && v2Pool.length > 0 && rng() < 0.5) {
       tryAdd(pickRandom(rng, v2Pool));
     }
-    tryAdd('SUM_EQ');
+    if (targets.length < desiredTargets) tryAdd('SUM_EQ');
   } else if (difficulty.id === 'medium') {
-    tryAdd('MULTIPLE_OF');
-    if (v2Pool.length > 0) {
-      tryAdd(pickRandom(rng, v2Pool));
-    } else {
-      tryAdd('SUM_EQ');
+    if (targets.length < desiredTargets) tryAdd('MULTIPLE_OF');
+    if (targets.length < desiredTargets) {
+      if (v2Pool.length > 0) {
+        tryAdd(pickRandom(rng, v2Pool));
+      } else {
+        tryAdd('SUM_EQ');
+      }
     }
-    tryAdd(rng() < 0.5 ? 'SUM_EQ' : rng() < 0.5 ? 'EVEN' : 'ODD');
+    if (targets.length < desiredTargets) {
+      tryAdd(rng() < 0.5 ? 'SUM_EQ' : rng() < 0.5 ? 'EVEN' : 'ODD');
+    }
   } else {
     // Hard: feature PRIME / SQUARE + crisp v2 rule + SUM_EQ / MULTIPLE_OF / DIVISOR_OF
-    tryAdd(rng() < 0.5 ? 'PRIME' : 'SQUARE');
-    if (v2Pool.length > 0) {
-      const crispV2 = v2Pool.filter((k) => k !== 'GREATER_THAN');
-      tryAdd(pickRandom(rng, crispV2.length > 0 ? crispV2 : v2Pool));
-    } else {
-      tryAdd(usedDescriptions.has('PRIME') ? 'SQUARE' : 'PRIME');
+    if (targets.length < desiredTargets) {
+      tryAdd(rng() < 0.5 ? 'PRIME' : 'SQUARE');
     }
-    const thirdCandidates: AllowedTargetKind[] = [
-      'DIVISOR_OF',
-      'BETWEEN',
-      'ALGEBRA',
-      'MULTIPLE_OF',
-      'SUM_EQ',
-    ].filter((k) => allowedSet.has(k as AllowedTargetKind)) as AllowedTargetKind[];
-    if (thirdCandidates.length > 0) {
-      tryAdd(pickRandom(rng, thirdCandidates));
+    if (targets.length < desiredTargets) {
+      if (v2Pool.length > 0) {
+        const crispV2 = v2Pool.filter((k) => k !== 'GREATER_THAN');
+        tryAdd(pickRandom(rng, crispV2.length > 0 ? crispV2 : v2Pool));
+      } else {
+        tryAdd(usedDescriptions.has('PRIME') ? 'SQUARE' : 'PRIME');
+      }
+    }
+    if (targets.length < desiredTargets) {
+      const thirdCandidates: AllowedTargetKind[] = [
+        'DIVISOR_OF',
+        'BETWEEN',
+        'ALGEBRA',
+        'MULTIPLE_OF',
+        'SUM_EQ',
+      ].filter((k) => allowedSet.has(k as AllowedTargetKind)) as AllowedTargetKind[];
+      if (thirdCandidates.length > 0) {
+        tryAdd(pickRandom(rng, thirdCandidates));
+      }
     }
   }
 
@@ -286,7 +311,7 @@ function chooseTargets(
       : allowed;
   const fallbackPool = crispAllowed.length > 0 ? crispAllowed : allowed;
 
-  while (targets.length < 3 && safety < 32) {
+  while (targets.length < desiredTargets && safety < 48) {
     safety++;
     tryAdd(pickRandom(rng, fallbackPool));
   }

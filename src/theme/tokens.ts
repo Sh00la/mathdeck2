@@ -1,107 +1,243 @@
-// Design tokens for Mathdeck ("Midnight" theme)
+// Design tokens for Mathdeck ("Midnight" & "Daylight" themes)
 // All colours, radii, spacing, and shadows live here as the single source of truth.
 
-export const tokens = {
-  colors: {
-    bgTop: '#0F1B3D',
-    bgBottom: '#1B2A5E',
-    surface: '#22346F',
-    surfaceRaised: '#2C4288',
-    text: '#F5F7FF',
-    textMuted: '#A9B6E0',
-    coral: '#FF6B4A',
-    mint: '#3DDC97',
-    gold: '#FFCF4A',
-    violet: '#7B6CFF',
-    danger: '#FF5C7A',
-    cardFace: '#FFFDF7',
-    cardInnerBorder: 'rgba(15, 27, 61, 0.14)',
-    inkOnAccent: '#0F1B3D',
-    backdrop: 'rgba(8, 14, 34, 0.72)',
-    hairline: 'rgba(245, 247, 255, 0.14)',
-    hairlineStrong: 'rgba(245, 247, 255, 0.24)',
-    ambientGlowA: 'rgba(123, 108, 255, 0.14)',
-    ambientGlowB: 'rgba(61, 220, 151, 0.08)',
-    cardDimOverlay: 'rgba(15, 27, 61, 0.24)',
-    slotFill: 'rgba(15, 27, 61, 0.28)',
-    slotDashedBorder: 'rgba(169, 182, 224, 0.42)',
-  },
-  radii: {
-    sm: 8,
-    md: 14,
-    lg: 22,
-    pill: 9999,
-  },
-  spacing: {
-    1: 4,
-    2: 8,
-    3: 12,
-    4: 16,
-    6: 24,
-    8: 32,
-  },
-  shadows: {
-    card: '0 6px 14px rgba(0, 0, 0, 0.28)',
-    cardExposed:
-      '0 0 0 2px rgba(245, 247, 255, 0.78), 0 0 14px rgba(123, 108, 255, 0.42), 0 6px 14px rgba(0, 0, 0, 0.28)',
-    buttonPrimary: '0 5px 0 rgba(0, 0, 0, 0.30), 0 10px 22px rgba(0, 0, 0, 0.26)',
-    buttonPrimaryPressed: '0 2px 0 rgba(0, 0, 0, 0.30), 0 4px 10px rgba(0, 0, 0, 0.22)',
-    panel: '0 16px 36px rgba(0, 0, 0, 0.36)',
-    logoText: '0 4px 14px rgba(15, 27, 61, 0.65)',
-  },
-  motion: {
-    pressMs: 90,
-  },
+export type ThemeId = 'midnight' | 'daylight';
+export type ThemePreference = ThemeId | 'auto';
+
+const SHARED_RADII = {
+  sm: 8,
+  md: 14,
+  lg: 22,
+  pill: 9999,
 } as const;
 
-const CSS_VAR_MAP: Record<string, string> = {
-  '--md-bg-top': tokens.colors.bgTop,
-  '--md-bg-bottom': tokens.colors.bgBottom,
-  '--md-surface': tokens.colors.surface,
-  '--md-surface-raised': tokens.colors.surfaceRaised,
-  '--md-text': tokens.colors.text,
-  '--md-text-muted': tokens.colors.textMuted,
-  '--md-coral': tokens.colors.coral,
-  '--md-mint': tokens.colors.mint,
-  '--md-gold': tokens.colors.gold,
-  '--md-violet': tokens.colors.violet,
-  '--md-danger': tokens.colors.danger,
-  '--md-card-face': tokens.colors.cardFace,
-  '--md-card-inner-border': tokens.colors.cardInnerBorder,
-  '--md-ink-on-accent': tokens.colors.inkOnAccent,
-  '--md-backdrop': tokens.colors.backdrop,
-  '--md-hairline': tokens.colors.hairline,
-  '--md-hairline-strong': tokens.colors.hairlineStrong,
-  '--md-ambient-glow-a': tokens.colors.ambientGlowA,
-  '--md-ambient-glow-b': tokens.colors.ambientGlowB,
-  '--md-card-dim': tokens.colors.cardDimOverlay,
-  '--md-slot-fill': tokens.colors.slotFill,
-  '--md-slot-border': tokens.colors.slotDashedBorder,
-  '--md-radius-sm': `${tokens.radii.sm}px`,
-  '--md-radius-md': `${tokens.radii.md}px`,
-  '--md-radius-lg': `${tokens.radii.lg}px`,
-  '--md-radius-pill': `${tokens.radii.pill}px`,
-  '--md-space-1': `${tokens.spacing[1]}px`,
-  '--md-space-2': `${tokens.spacing[2]}px`,
-  '--md-space-3': `${tokens.spacing[3]}px`,
-  '--md-space-4': `${tokens.spacing[4]}px`,
-  '--md-space-6': `${tokens.spacing[6]}px`,
-  '--md-space-8': `${tokens.spacing[8]}px`,
-  '--md-shadow-card': tokens.shadows.card,
-  '--md-shadow-card-exposed': tokens.shadows.cardExposed,
-  '--md-shadow-button': tokens.shadows.buttonPrimary,
-  '--md-shadow-button-pressed': tokens.shadows.buttonPrimaryPressed,
-  '--md-shadow-panel': tokens.shadows.panel,
-  '--md-shadow-logo': tokens.shadows.logoText,
-  '--md-press-ms': `${tokens.motion.pressMs}ms`,
-};
+const SHARED_SPACING = {
+  1: 4,
+  2: 8,
+  3: 12,
+  4: 16,
+  6: 24,
+  8: 32,
+} as const;
 
-export function applyThemeTokens(): void {
-  if (typeof document === 'undefined') return;
-  const root = document.documentElement;
-  for (const [name, value] of Object.entries(CSS_VAR_MAP)) {
-    root.style.setProperty(name, value);
-  }
+const SHARED_MOTION = {
+  pressMs: 90,
+} as const;
+
+export interface ThemeTokens {
+  colors: {
+    bgTop: string;
+    bgBottom: string;
+    surface: string;
+    surfaceRaised: string;
+    targetSurface: string;
+    lockBadgeBg: string;
+    text: string;
+    textMuted: string;
+    coral: string;
+    mint: string;
+    gold: string;
+    goldGlow: string;
+    violet: string;
+    danger: string;
+    cardFace: string;
+    cardOuterBorder: string;
+    cardInnerBorder: string;
+    inkOnAccent: string;
+    inkOnViolet: string;
+    backdrop: string;
+    hairline: string;
+    hairlineStrong: string;
+    ambientGlowA: string;
+    ambientGlowB: string;
+    cardDimOverlay: string;
+    slotFill: string;
+    slotDashedBorder: string;
+  };
+  radii: typeof SHARED_RADII;
+  spacing: typeof SHARED_SPACING;
+  shadows: {
+    card: string;
+    cardExposed: string;
+    buttonPrimary: string;
+    buttonPrimaryPressed: string;
+    panel: string;
+    logoText: string;
+    winTitle: string;
+  };
+  motion: typeof SHARED_MOTION;
 }
 
-applyThemeTokens();
+export const THEMES: Record<ThemeId, ThemeTokens> = {
+  midnight: {
+    colors: {
+      bgTop: '#0F1B3D',
+      bgBottom: '#1B2A5E',
+      surface: '#22346F',
+      surfaceRaised: '#2C4288',
+      targetSurface: 'rgba(8, 14, 34, 0.72)',
+      lockBadgeBg: 'rgba(8, 14, 34, 0.85)',
+      text: '#F5F7FF',
+      textMuted: '#A9B6E0',
+      coral: '#FF6B4A',
+      mint: '#3DDC97',
+      gold: '#FFCF4A',
+      goldGlow: 'rgba(255, 207, 74, 0.55)',
+      violet: '#7B6CFF',
+      danger: '#FF5C7A',
+      cardFace: '#FFFDF7',
+      cardOuterBorder: 'rgba(15, 27, 61, 0.22)',
+      cardInnerBorder: 'rgba(15, 27, 61, 0.14)',
+      inkOnAccent: '#0F1B3D',
+      inkOnViolet: '#FFFFFF',
+      backdrop: 'rgba(8, 14, 34, 0.72)',
+      hairline: 'rgba(245, 247, 255, 0.14)',
+      hairlineStrong: 'rgba(245, 247, 255, 0.24)',
+      ambientGlowA: 'rgba(123, 108, 255, 0.14)',
+      ambientGlowB: 'rgba(61, 220, 151, 0.08)',
+      cardDimOverlay: 'rgba(15, 27, 61, 0.24)',
+      slotFill: 'rgba(15, 27, 61, 0.28)',
+      slotDashedBorder: 'rgba(169, 182, 224, 0.42)',
+    },
+    radii: SHARED_RADII,
+    spacing: SHARED_SPACING,
+    shadows: {
+      card: '0 6px 14px rgba(0, 0, 0, 0.28)',
+      cardExposed:
+        '0 0 0 2px rgba(245, 247, 255, 0.78), 0 0 14px rgba(123, 108, 255, 0.42), 0 6px 14px rgba(0, 0, 0, 0.28)',
+      buttonPrimary:
+        '0 5px 0 rgba(0, 0, 0, 0.30), 0 10px 22px rgba(0, 0, 0, 0.26)',
+      buttonPrimaryPressed:
+        '0 2px 0 rgba(0, 0, 0, 0.30), 0 4px 10px rgba(0, 0, 0, 0.22)',
+      panel: '0 16px 36px rgba(0, 0, 0, 0.36)',
+      logoText: '0 4px 14px rgba(15, 27, 61, 0.65)',
+      winTitle:
+        '0 0 24px rgba(255, 207, 74, 0.44), 0 2px 10px rgba(15, 27, 61, 0.65)',
+    },
+    motion: SHARED_MOTION,
+  },
+  daylight: {
+    colors: {
+      bgTop: '#EAF1FF',
+      bgBottom: '#FFF6E8',
+      surface: '#FFFFFF',
+      surfaceRaised: '#F4F7FF',
+      targetSurface: '#FFFFFF',
+      lockBadgeBg: '#FFFFFF',
+      text: '#1E2A4A',
+      textMuted: '#56648A',
+      coral: '#FF6B4A',
+      mint: '#1FAF73',
+      gold: '#E5A800',
+      goldGlow: 'rgba(229, 168, 0, 0.42)',
+      violet: '#7B6CFF',
+      danger: '#FF5C7A',
+      cardFace: '#FFFDF7',
+      cardOuterBorder: '#364672',
+      cardInnerBorder: 'rgba(30, 42, 74, 0.16)',
+      inkOnAccent: '#1E2A4A',
+      inkOnViolet: '#FFFFFF',
+      backdrop: 'rgba(18, 28, 56, 0.44)',
+      hairline: 'rgba(30, 42, 74, 0.12)',
+      hairlineStrong: 'rgba(30, 42, 74, 0.24)',
+      ambientGlowA: 'rgba(123, 108, 255, 0.10)',
+      ambientGlowB: 'rgba(31, 175, 115, 0.08)',
+      cardDimOverlay: 'rgba(30, 42, 74, 0.16)',
+      slotFill: 'rgba(30, 42, 74, 0.06)',
+      slotDashedBorder: 'rgba(30, 42, 74, 0.28)',
+    },
+    radii: SHARED_RADII,
+    spacing: SHARED_SPACING,
+    shadows: {
+      card: '0 4px 12px rgba(30, 42, 74, 0.14)',
+      cardExposed:
+        '0 0 0 2px rgba(30, 42, 74, 0.36), 0 0 12px rgba(123, 108, 255, 0.24), 0 6px 14px rgba(30, 42, 74, 0.16)',
+      buttonPrimary:
+        '0 5px 0 rgba(30, 42, 74, 0.20), 0 10px 20px rgba(30, 42, 74, 0.16)',
+      buttonPrimaryPressed:
+        '0 2px 0 rgba(30, 42, 74, 0.20), 0 4px 10px rgba(30, 42, 74, 0.12)',
+      panel: '0 14px 32px rgba(30, 42, 74, 0.16)',
+      logoText: '0 4px 14px rgba(30, 42, 74, 0.18)',
+      winTitle:
+        '0 0 20px rgba(229, 168, 0, 0.35), 0 2px 8px rgba(30, 42, 74, 0.18)',
+    },
+    motion: SHARED_MOTION,
+  },
+};
+
+export const tokens = THEMES.midnight;
+
+function toCssVarMap(themeTokens: ThemeTokens): Record<string, string> {
+  return {
+    '--md-bg-top': themeTokens.colors.bgTop,
+    '--md-bg-bottom': themeTokens.colors.bgBottom,
+    '--md-surface': themeTokens.colors.surface,
+    '--md-surface-raised': themeTokens.colors.surfaceRaised,
+    '--md-target-surface': themeTokens.colors.targetSurface,
+    '--md-lock-badge-bg': themeTokens.colors.lockBadgeBg,
+    '--md-text': themeTokens.colors.text,
+    '--md-text-muted': themeTokens.colors.textMuted,
+    '--md-coral': themeTokens.colors.coral,
+    '--md-mint': themeTokens.colors.mint,
+    '--md-gold': themeTokens.colors.gold,
+    '--md-gold-glow': themeTokens.colors.goldGlow,
+    '--md-violet': themeTokens.colors.violet,
+    '--md-danger': themeTokens.colors.danger,
+    '--md-card-face': themeTokens.colors.cardFace,
+    '--md-card-outer-border': themeTokens.colors.cardOuterBorder,
+    '--md-card-inner-border': themeTokens.colors.cardInnerBorder,
+    '--md-ink-on-accent': themeTokens.colors.inkOnAccent,
+    '--md-ink-on-violet': themeTokens.colors.inkOnViolet,
+    '--md-backdrop': themeTokens.colors.backdrop,
+    '--md-hairline': themeTokens.colors.hairline,
+    '--md-hairline-strong': themeTokens.colors.hairlineStrong,
+    '--md-ambient-glow-a': themeTokens.colors.ambientGlowA,
+    '--md-ambient-glow-b': themeTokens.colors.ambientGlowB,
+    '--md-card-dim': themeTokens.colors.cardDimOverlay,
+    '--md-slot-fill': themeTokens.colors.slotFill,
+    '--md-slot-border': themeTokens.colors.slotDashedBorder,
+    '--md-radius-sm': `${themeTokens.radii.sm}px`,
+    '--md-radius-md': `${themeTokens.radii.md}px`,
+    '--md-radius-lg': `${themeTokens.radii.lg}px`,
+    '--md-radius-pill': `${themeTokens.radii.pill}px`,
+    '--md-space-1': `${themeTokens.spacing[1]}px`,
+    '--md-space-2': `${themeTokens.spacing[2]}px`,
+    '--md-space-3': `${themeTokens.spacing[3]}px`,
+    '--md-space-4': `${themeTokens.spacing[4]}px`,
+    '--md-space-6': `${themeTokens.spacing[6]}px`,
+    '--md-space-8': `${themeTokens.spacing[8]}px`,
+    '--md-shadow-card': themeTokens.shadows.card,
+    '--md-shadow-card-exposed': themeTokens.shadows.cardExposed,
+    '--md-shadow-button': themeTokens.shadows.buttonPrimary,
+    '--md-shadow-button-pressed': themeTokens.shadows.buttonPrimaryPressed,
+    '--md-shadow-panel': themeTokens.shadows.panel,
+    '--md-shadow-logo': themeTokens.shadows.logoText,
+    '--md-shadow-win-title': themeTokens.shadows.winTitle,
+    '--md-press-ms': `${themeTokens.motion.pressMs}ms`,
+  };
+}
+
+export function resolveTheme(preference: ThemePreference): ThemeId {
+  if (preference === 'midnight' || preference === 'daylight') {
+    return preference;
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: light)').matches
+      ? 'daylight'
+      : 'midnight';
+  }
+  return 'midnight';
+}
+
+export function applyThemeTokens(theme: ThemeId = 'midnight'): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const cssVars = toCssVarMap(THEMES[theme]);
+  for (const [name, value] of Object.entries(cssVars)) {
+    root.style.setProperty(name, value);
+  }
+  root.dataset.theme = theme;
+  root.style.colorScheme = theme === 'daylight' ? 'light' : 'dark';
+}
+
+applyThemeTokens('midnight');

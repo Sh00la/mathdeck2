@@ -75,7 +75,7 @@ function TierShapeMark({ tier }: { tier: CardTier }) {
           r="4.2"
           fill={fill}
           stroke="var(--md-ink-on-accent)"
-          strokeWidth="1.4"
+          strokeWidth="1.5"
         />
       )}
       {tier === 'gold' && (
@@ -83,7 +83,7 @@ function TierShapeMark({ tier }: { tier: CardTier }) {
           points="6,1.6 10.6,10.2 1.4,10.2"
           fill={fill}
           stroke="var(--md-ink-on-accent)"
-          strokeWidth="1.4"
+          strokeWidth="1.5"
           strokeLinejoin="round"
         />
       )}
@@ -96,7 +96,7 @@ function TierShapeMark({ tier }: { tier: CardTier }) {
           rx="1.5"
           fill={fill}
           stroke="var(--md-ink-on-accent)"
-          strokeWidth="1.4"
+          strokeWidth="1.5"
         />
       )}
     </svg>
@@ -142,7 +142,7 @@ export function Card({
         : styles.border;
 
   const badgeBgClass = isWild
-    ? 'bg-[var(--md-violet)] text-[var(--md-text)]'
+    ? 'bg-[var(--md-violet)] text-[var(--md-ink-on-violet)]'
     : isLocked
       ? 'bg-[var(--md-text-muted)] text-[var(--md-ink-on-accent)]'
       : isKey
@@ -153,7 +153,7 @@ export function Card({
 
   const cardBody = (
     <div
-      className={`relative aspect-[3/4] w-full select-none rounded-[var(--md-radius-md)] bg-[var(--md-card-face)] p-[2px] ${shadowClass} ${errorRingClass} ${hintClass} ${shaking ? 'md-shake' : ''}`}
+      className={`relative aspect-[3/4] w-full select-none rounded-[var(--md-radius-md)] border-2 border-[var(--md-card-outer-border)] bg-[var(--md-card-face)] p-[2px] ${shadowClass} ${errorRingClass} ${hintClass} ${shaking ? 'md-shake' : ''}`}
     >
       <div
         className={`relative flex h-full w-full items-center justify-center border-2 ${borderClass} ${
@@ -218,7 +218,7 @@ export function Card({
           className="pointer-events-none absolute inset-0 flex items-end justify-center pb-[6px]"
         >
           <span
-            className="flex items-center justify-center rounded-full border border-[var(--md-ink-on-accent)] bg-[var(--md-backdrop)] p-[3px] shadow-[var(--md-shadow-card)]"
+            className="flex items-center justify-center rounded-full border border-[var(--md-ink-on-accent)] bg-[var(--md-lock-badge-bg)] p-[3px] shadow-[var(--md-shadow-card)]"
             style={{ borderColor: groupColor }}
           >
             <Lock className="h-3 w-3 text-[var(--md-text)] min-[375px]:h-3.5 min-[375px]:w-3.5" />
@@ -232,7 +232,7 @@ export function Card({
           className="md-lock-unlock pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
         >
           <span
-            className="flex items-center justify-center rounded-full border-2 bg-[var(--md-backdrop)] p-[4px] shadow-[var(--md-shadow-card)]"
+            className="flex items-center justify-center rounded-full border-2 bg-[var(--md-lock-badge-bg)] p-[4px] shadow-[var(--md-shadow-card)]"
             style={{ borderColor: groupColor }}
           >
             <LockOpen className="h-4 w-4 text-[var(--md-gold)]" />
@@ -244,8 +244,8 @@ export function Card({
 
   if (exposed && !isLocked && onClick) {
     const selectedTransform = selected
-      ? '-translate-y-2 scale-105'
-      : 'translate-y-0 scale-100 hover:-translate-y-0.5';
+      ? '-translate-y-2 scale-105 motion-reduce:translate-y-0 motion-reduce:scale-100'
+      : 'translate-y-0 scale-100 hover:-translate-y-0.5 motion-reduce:hover:translate-y-0';
 
     return (
       <button
@@ -259,7 +259,7 @@ export function Card({
               ? `Key card ${value}, ${keyId ?? 'gold'} group, exposed${selected ? ', selected' : ''}`
               : `Card ${value}, ${tier} ${styles.shapeLabel}, exposed${selected ? ', selected' : ''}`
         }
-        className={`block w-full cursor-pointer rounded-[var(--md-radius-md)] transition-transform duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] motion-reduce:transition-none ${selectedTransform} ${className}`}
+        className={`md-card-selectable block w-full cursor-pointer rounded-[var(--md-radius-md)] transition-transform duration-[220ms] [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] motion-reduce:transition-none ${selectedTransform} ${className}`}
       >
         {cardBody}
       </button>

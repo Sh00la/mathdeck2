@@ -25,3 +25,12 @@
     - DIVISOR_OF n (label "divides n"): sum S > 0 divides n evenly (n % S === 0).
     - ALGEBRA (label e.g. "x + 3 = 10"): displays the equation while the logic checks the solved sum S = rhs - offset.
 
+## End Screens and Progression
+
+17. Win screen: slides up from the bottom on board clear with "Level Complete!", animated 3-star reveal (350 ms per earned star with scale-pop, sparkle burst, and optional playSfx("star") hook), performance message, stats (moves used / par, best streak, cards cleared), a rolling coin reward (10 coins per star, +5 if par was beaten) stored in the save, a "New best!" indicator when beating a prior move record, and Next Level, Replay, and Home actions.
+18. Lose screen: calm "So close!" screen showing cards remaining, with Retry, Rewind 5 (only when the free Rewind is unused), and Home actions.
+19. Home screen: displays the saved gold coin balance in the top-left corner.
+
+## Settings
+
+20. Settings modal (accessible from the home gear button and the in-game pause menu): provides Music volume (default 0.5), Sound effects volume (default 0.8), Mute all toggle, Haptics toggle (default on), Reduce motion toggle, and a Test sound button, persisted in `mathdeck_save_v1` and applied immediately.

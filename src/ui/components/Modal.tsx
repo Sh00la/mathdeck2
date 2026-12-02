@@ -1,6 +1,7 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
+import { playSfx } from '../../audio';
 import { Panel } from './Panel';
 import { IconButton } from './IconButton';
 
@@ -20,6 +21,16 @@ export function Modal({
   children,
 }: ModalProps) {
   const prefersReducedMotion = useReducedMotion();
+  const wasOpenRef = useRef(open);
+
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      playSfx('modalOpen');
+    } else if (!open && wasOpenRef.current) {
+      playSfx('modalClose');
+    }
+    wasOpenRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     if (!open || !dismissible) return;

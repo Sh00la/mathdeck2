@@ -1,10 +1,20 @@
-import { useState } from 'react';
-import { Lock, Play, Settings, Volume2, VolumeX } from 'lucide-react';
-import { Button, IconButton, Modal, Panel } from '../components';
-import { loadSave, writeSave } from '../../state/save';
+import { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  CalendarDays,
+  Flame,
+  Lock,
+  Play,
+  Settings,
+} from 'lucide-react';
+import { getEffectiveStreak, getUtcDateKey } from '../../game/daily';
+import { Button, CoinIcon, IconButton, SettingsModal } from '../components';
+import { loadSave, SAVE_CHANGED_EVENT } from '../../state/save';
 
 interface HomeScreenProps {
   onPlay: () => void;
+  onDaily: () => void;
+  onLearn: () => void;
 }
 
 interface FannedLogoCard {
@@ -35,22 +45,62 @@ const FANNED_CARDS: FannedLogoCard[] = [
   },
 ];
 
-const LOCKED_MODES = ['Daily', 'Zen', 'Learn'] as const;
-
-export function HomeScreen({ onPlay }: HomeScreenProps) {
+export function HomeScreen({ onPlay, onDaily, onLearn }: HomeScreenProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(() => loadSave().soundEnabled);
+  const [coins, setCoins] = useState(() => loadSave().coins);
+  const [dailyStreak, setDailyStreak] = useState(() =>
+    getEffectiveStreak(loadSave().daily, getUtcDateKey())
+  );
 
-  const handleToggleSound = () => {
-    const next = !soundEnabled;
-    setSoundEnabled(next);
-    const current = loadSave();
-    writeSave({ ...current, soundEnabled: next });
-  };
+  useEffect(() => {
+    const syncSave = () => {
+      const save = loadSave();
+      setCoins(save.coins);
+      setDailyStreak(getEffectiveStreak(save.daily, getUtcDateKey()));
+    };
+    syncSave();
+    window.addEventListener('focus', syncSave);
+    window.addEventListener(SAVE_CHANGED_EVENT, syncSave);
+    return () => {
+      window.removeEventListener('focus', syncSave);
+      window.removeEventListener(SAVE_CHANGED_EVENT, syncSave);
+    };
+  }, []);
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col justify-between px-[var(--md-space-4)] py-[var(--md-space-6)]">
-      <header className="flex items-center justify-end">
+      <header className="flex items-center justify-between gap-[var(--md-space-3)]">
+        <div className="flex items-center gap-[var(--md-space-4)]">
+          <div
+            aria-label={`Coins: ${coins}`}
+            className="flex min-h-[44px] items-center gap-[var(--md-space-2)]"
+          >
+            <CoinIcon className="h-6 w-6 shrink-0" />
+            <span className="font-display text-lg font-bold tabular-nums text-[var(--md-text)]">
+              {coins}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onDaily}
+            aria-label={`Daily streak: ${dailyStreak} days`}
+            className="flex min-h-[44px] cursor-pointer items-center gap-[var(--md-space-1)] transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)]"
+          >
+            <Flame
+              aria-hidden="true"
+              className={`h-5 w-5 shrink-0 ${
+                dailyStreak > 0
+                  ? 'fill-[var(--md-coral)] text-[var(--md-coral)]'
+                  : 'text-[var(--md-text-muted)]'
+              }`}
+            />
+            <span className="font-display text-lg font-bold tabular-nums text-[var(--md-text)]">
+              {dailyStreak}
+            </span>
+          </button>
+        </div>
+
         <IconButton
           aria-label="Settings"
           onClick={() => setSettingsOpen(true)}
@@ -68,7 +118,7 @@ export function HomeScreen({ onPlay }: HomeScreenProps) {
             {FANNED_CARDS.map((card) => (
               <div
                 key={card.value}
-                className={`absolute bottom-0 flex h-24 w-16 flex-col rounded-[var(--md-radius-md)] bg-[var(--md-card-face)] p-[4px] shadow-[var(--md-shadow-card)] ${card.transformClass}`}
+                className={`absolute bottom-0 flex h-24 w-16 flex-col rounded-[var(--md-radius-md)] border-2 border-[var(--md-card-outer-border)] bg-[var(--md-card-face)] p-[4px] shadow-[var(--md-shadow-card)] ${card.transformClass}`}
               >
                 <div
                   className={`flex h-full w-full flex-col items-center justify-start rounded-[10px] border-2 p-[4px] ${card.accentBorderClass}`}
@@ -104,70 +154,40 @@ export function HomeScreen({ onPlay }: HomeScreenProps) {
         </Button>
 
         <div className="grid grid-cols-3 gap-[var(--md-space-2)]">
-          {LOCKED_MODES.map((mode) => (
-            <Button
-              key={mode}
-              variant="surface"
-              size="sm"
-              disabled
-              className="w-full px-[var(--md-space-2)] text-xs sm:text-sm"
-            >
-              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{mode}</span>
-            </Button>
-          ))}
+          <Button
+            variant="surface"
+            size="sm"
+            onClick={onDaily}
+            className="w-full px-[var(--md-space-2)] text-xs sm:text-sm"
+          >
+            <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Daily</span>
+          </Button>
+          <Button
+            variant="surface"
+            size="sm"
+            disabled
+            className="w-full px-[var(--md-space-2)] text-xs sm:text-sm"
+          >
+            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Zen</span>
+          </Button>
+          <Button
+            variant="surface"
+            size="sm"
+            onClick={onLearn}
+            className="w-full px-[var(--md-space-2)] text-xs sm:text-sm"
+          >
+            <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Learn</span>
+          </Button>
         </div>
       </footer>
 
-      <Modal
+      <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        title="Settings"
-      >
-        <div className="flex flex-col gap-[var(--md-space-4)]">
-          <Panel
-            raised
-            className="flex items-center justify-between gap-[var(--md-space-4)] p-[var(--md-space-4)]"
-          >
-            <div className="flex items-center gap-[var(--md-space-3)]">
-              {soundEnabled ? (
-                <Volume2 className="h-5 w-5 text-[var(--md-mint)]" aria-hidden="true" />
-              ) : (
-                <VolumeX className="h-5 w-5 text-[var(--md-text-muted)]" aria-hidden="true" />
-              )}
-              <div>
-                <p className="font-display text-base font-semibold text-[var(--md-text)]">
-                  Sound Effects
-                </p>
-                <p className="text-xs text-[var(--md-text-muted)]">
-                  {soundEnabled ? 'Enabled' : 'Muted'}
-                </p>
-              </div>
-            </div>
-
-            <Button
-              variant={soundEnabled ? 'secondary' : 'surface'}
-              size="sm"
-              onClick={handleToggleSound}
-              aria-pressed={soundEnabled}
-            >
-              {soundEnabled ? 'On' : 'Off'}
-            </Button>
-          </Panel>
-
-          <Panel
-            raised
-            className="p-[var(--md-space-4)]"
-          >
-            <p className="font-display text-sm font-semibold text-[var(--md-gold)]">
-              Fair-Play Pledge
-            </p>
-            <p className="mt-[var(--md-space-1)] text-sm leading-relaxed text-[var(--md-text-muted)]">
-              No ads during a level, and every puzzle is verified solvable without boosters.
-            </p>
-          </Panel>
-        </div>
-      </Modal>
+      />
     </div>
   );
 }

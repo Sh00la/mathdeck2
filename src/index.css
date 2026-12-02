@@ -80,6 +80,10 @@
   text-shadow: var(--md-shadow-logo);
 }
 
+.md-win-title-glow {
+  text-shadow: var(--md-shadow-win-title);
+}
+
 @keyframes mdShake {
   0%,
   100% {
@@ -137,16 +141,16 @@
     transform: translate3d(0, 6px, 0) scale(0.88);
     opacity: 0;
   }
-  18% {
-    transform: translate3d(0, 0, 0) scale(1.06);
+  16% {
+    transform: translate3d(0, -2px, 0) scale(1.06);
     opacity: 1;
   }
-  80% {
-    transform: translate3d(0, -4px, 0) scale(1);
+  65% {
+    transform: translate3d(0, -14px, 0) scale(1);
     opacity: 1;
   }
   100% {
-    transform: translate3d(0, -10px, 0) scale(0.96);
+    transform: translate3d(0, -24px, 0) scale(0.96);
     opacity: 0;
   }
 }
@@ -178,18 +182,382 @@
   animation: mdLockUnlock 300ms ease-in forwards;
 }
 
+@keyframes mdSimpleFade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes mdSimpleFadeOut {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes mdSimpleFadeInOut {
+  0% {
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.md-simple-fade {
+  animation: mdSimpleFade 150ms ease-out both;
+}
+
+.md-simple-fade-out {
+  animation: mdSimpleFadeOut 150ms ease-out both;
+}
+
+@keyframes mdCardDeal {
+  0% {
+    transform: translate3d(0, -24px, 0) scale(0.88);
+    opacity: 0;
+  }
+  70% {
+    transform: translate3d(0, 4px, 0) scale(1.02);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.md-card-deal {
+  animation: mdCardDeal 350ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes mdCardExpose {
+  0% {
+    transform: translate3d(0, 12px, 0) scale(0.96);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.md-card-expose {
+  animation: mdCardExpose 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes mdSumPillPop {
+  0% {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.07);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.md-sum-pill-pop {
+  animation: mdSumPillPop 220ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes mdFlyToTarget {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.05);
+    opacity: 1;
+  }
+  25% {
+    transform: translate3d(calc(var(--dx) * 0.25), calc(var(--dy) * 0.25 - 22px), 0) scale(0.92);
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(calc(var(--dx) * 0.5), calc(var(--dy) * 0.5 - 30px), 0) scale(0.74);
+    opacity: 0.95;
+  }
+  75% {
+    transform: translate3d(calc(var(--dx) * 0.75), calc(var(--dy) * 0.75 - 16px), 0) scale(0.48);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate3d(var(--dx), var(--dy), 0) scale(0.24);
+    opacity: 0;
+  }
+}
+
+.md-fly-to-target {
+  animation: mdFlyToTarget 300ms ease-in-out forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes mdTargetPulse {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.md-target-pulse {
+  animation: mdTargetPulse 240ms ease-out;
+}
+
+@keyframes mdTargetRejectFlash {
+  0% {
+    opacity: 0;
+    box-shadow: 0 0 0 2px var(--md-danger), 0 0 10px var(--md-danger);
+  }
+  35% {
+    opacity: 1;
+    box-shadow: 0 0 0 4px var(--md-danger), 0 0 22px var(--md-danger);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 2px var(--md-danger), 0 0 0 transparent;
+  }
+}
+
+.md-target-reject-flash {
+  animation: mdTargetRejectFlash 150ms ease-out forwards;
+}
+
+@keyframes mdMomentumDotPulse {
+  0% {
+    transform: scale(0.75);
+  }
+  55% {
+    transform: scale(1.42);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.md-momentum-dot-pulse {
+  animation: mdMomentumDotPulse 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes mdMomentumDotBurst {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  40% {
+    transform: scale(1.55);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.35;
+  }
+}
+
+.md-momentum-dot-burst {
+  animation: mdMomentumDotBurst 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes mdMovesLowPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.07);
+    opacity: 0.8;
+  }
+}
+
+.md-moves-low-pulse {
+  animation: mdMovesLowPulse 1400ms ease-in-out infinite;
+}
+
+@keyframes mdRollInUp {
+  0% {
+    transform: translate3d(0, 70%, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes mdRollOutUp {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -70%, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes mdRollInDown {
+  0% {
+    transform: translate3d(0, -70%, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes mdRollOutDown {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 70%, 0);
+    opacity: 0;
+  }
+}
+
+.md-roll-in-up {
+  animation: mdRollInUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.md-roll-out-up {
+  animation: mdRollOutUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.md-roll-in-down {
+  animation: mdRollInDown 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.md-roll-out-down {
+  animation: mdRollOutDown 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes mdBtnRipple {
+  0% {
+    transform: scale(0);
+    opacity: 0.28;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.md-btn-ripple {
+  animation: mdBtnRipple 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .md-ambient-a,
   .md-ambient-b,
   .md-logo-float,
   .md-shake,
   .md-card-flip,
-  .md-momentum-badge,
-  .md-lock-unlock {
+  .md-lock-unlock,
+  .md-target-pulse,
+  .md-momentum-dot-pulse,
+  .md-momentum-dot-burst,
+  .md-moves-low-pulse,
+  .md-btn-ripple {
     animation: none;
+  }
+  .md-card-deal,
+  .md-card-expose,
+  .md-sum-pill-pop {
+    animation: mdSimpleFade 160ms ease-out both;
+    animation-delay: 0ms !important;
+  }
+  .md-momentum-badge {
+    animation: mdSimpleFadeInOut 1600ms ease-out forwards;
+  }
+  .md-roll-in-up,
+  .md-roll-in-down {
+    animation: mdSimpleFade 150ms ease-out both;
+  }
+  .md-roll-out-up,
+  .md-roll-out-down {
+    animation: mdSimpleFadeOut 150ms ease-out both;
+  }
+  .md-fly-to-target {
+    display: none;
   }
   .md-hint-pulse {
     animation: none;
     box-shadow: 0 0 0 3px var(--md-mint), 0 0 12px var(--md-mint);
   }
 }
+
+html.md-reduce-motion .md-ambient-a,
+html.md-reduce-motion .md-ambient-b,
+html.md-reduce-motion .md-logo-float,
+html.md-reduce-motion .md-shake,
+html.md-reduce-motion .md-card-flip,
+html.md-reduce-motion .md-lock-unlock,
+html.md-reduce-motion .md-target-pulse,
+html.md-reduce-motion .md-momentum-dot-pulse,
+html.md-reduce-motion .md-momentum-dot-burst,
+html.md-reduce-motion .md-moves-low-pulse,
+html.md-reduce-motion .md-btn-ripple {
+  animation: none !important;
+}
+
+html.md-reduce-motion .md-card-deal,
+html.md-reduce-motion .md-card-expose,
+html.md-reduce-motion .md-sum-pill-pop {
+  animation: mdSimpleFade 160ms ease-out both !important;
+  animation-delay: 0ms !important;
+}
+
+html.md-reduce-motion .md-momentum-badge {
+  animation: mdSimpleFadeInOut 1600ms ease-out forwards !important;
+}
+
+html.md-reduce-motion .md-roll-in-up,
+html.md-reduce-motion .md-roll-in-down {
+  animation: mdSimpleFade 150ms ease-out both !important;
+}
+
+html.md-reduce-motion .md-roll-out-up,
+html.md-reduce-motion .md-roll-out-down {
+  animation: mdSimpleFadeOut 150ms ease-out both !important;
+}
+
+html.md-reduce-motion .md-fly-to-target {
+  display: none !important;
+}
+
+html.md-reduce-motion .md-card-selectable {
+  transform: none !important;
+  transition: none !important;
+}
+
+html.md-reduce-motion .md-hint-pulse {
+  animation: none !important;
+  box-shadow: 0 0 0 3px var(--md-mint), 0 0 12px var(--md-mint);
+}
+
+html.md-reduce-motion *,
+html.md-reduce-motion *::before,
+html.md-reduce-motion *::after {
+  transition-duration: 0.01ms !important;
+}
+
+
