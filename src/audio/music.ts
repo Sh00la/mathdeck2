@@ -7,13 +7,29 @@ import {
   onAudioUnlocked,
 } from './engine';
 
-export type MusicMood = 'menu' | 'game';
+export type MusicMood = 'menu' | 'game' | 'zen';
 
-// 8 seconds per chord: Cmaj7, Am7, Fmaj7, G6
+// 8 seconds per chord (12s in zen): Cmaj7, Am7, Fmaj7, G6
 const CHORD_DURATION_MS = 8000;
+const ZEN_CHORD_DURATION_MS = 12000;
 const CHORD_CROSSFADE_S = 2.0;
+const ZEN_CHORD_CROSSFADE_S = 3.0;
 const MOOD_CROSSFADE_S = 1.5;
 const HEARTBEAT_INTERVAL_MS = (60 / 65) * 1000; // 65 BPM (~923.08 ms)
+
+function getChordDurationMs(mood: MusicMood): number {
+  return mood === 'zen' ? ZEN_CHORD_DURATION_MS : CHORD_DURATION_MS;
+}
+
+function getChordCrossfadeSec(mood: MusicMood): number {
+  return mood === 'zen' ? ZEN_CHORD_CROSSFADE_S : CHORD_CROSSFADE_S;
+}
+
+function getPadGainForMood(mood: MusicMood): number {
+  if (mood === 'zen') return 0.6;
+  if (mood === 'menu') return 0.7;
+  return 1.0;
+}
 
 const CHORD_PROGRESSION: readonly (readonly [number, number, number, number])[] =
   [
@@ -121,17 +137,17 @@ function createMusicNodes(): MusicNodes | null {
   duckGain.connect(musicBus);
 
   const padMoodGain = ctx.createGain();
-  padMoodGain.gain.value = currentMood === 'menu' ? 0.7 : 1.0;
+  padMoodGain.gain.value = getPadGainForMood(currentMood);
   padMoodGain.connect(duckGain);
 
   const pulseMoodGain = ctx.createGain();
   pulseMoodGain.gain.value = currentMood === 'game' ? 1.0 : 0.0;
   pulseMoodGain.connect(duckGain);
 
-  // Pad filter at 900 Hz modulated +/- 300 Hz by a 0.07 Hz sine LFO
+  // Pad filter at 900 Hz (720 Hz in zen) modulated +/- 300 Hz by a 0.07 Hz sine LFO
   const padLPF = ctx.createBiquadFilter();
   padLPF.type = 'lowpass';
-  padLPF.frequency.value = 900;
+  padLPF.frequency.value = currentMood === 'zen' ? 720 : 900;
   padLPF.Q.value = 0.7;
   padLPF.connect(padMoodGain);
 
@@ -221,14 +237,15 @@ function spawnChord(fadeInSec: number): void {
   activeChordGroup = { gain: chordGain, oscillators, noteGains };
 
   if (prevGroup) {
+    const crossfadeSec = getChordCrossfadeSec(currentMood);
     prevGroup.gain.gain.cancelScheduledValues(t0);
     prevGroup.gain.gain.setValueAtTime(
       Math.max(0.0001, prevGroup.gain.gain.value),
       t0
     );
-    prevGroup.gain.gain.linearRampToValueAtTime(0.0001, t0 + CHORD_CROSSFADE_S);
+    prevGroup.gain.gain.linearRampToValueAtTime(0.0001, t0 + crossfadeSec);
 
-    const stopAt = t0 + CHORD_CROSSFADE_S + 0.08;
+    const stopAt = t0 + crossfadeSec + 0.08;
     for (const osc of prevGroup.oscillators) {
       try {
         osc.stop(stopAt);
@@ -238,7 +255,7 @@ function spawnChord(fadeInSec: number): void {
     }
     const timerId = window.setTimeout(() => {
       disposeChordGroup(prevGroup);
-    }, (CHORD_CROSSFADE_S + 0.25) * 1000);
+    }, (crossfadeSec + 0.25) * 1000);
     cleanupTimers.push(timerId);
   }
 }
@@ -247,9 +264,9 @@ function scheduleNextChord(): void {
   if (!isRunning) return;
   chordTimerId = window.setTimeout(() => {
     if (!isRunning) return;
-    spawnChord(CHORD_CROSSFADE_S);
+    spawnChord(getChordCrossfadeSec(currentMood));
     scheduleNextChord();
-  }, CHORD_DURATION_MS);
+  }, getChordDurationMs(currentMood));
 }
 
 function playSparklePluck(): void {
@@ -264,7 +281,14 @@ function playSparklePluck(): void {
   osc.frequency.setValueAtTime(freq, t0);
 
   const gainNode = ctx.createGain();
-  const endTime = env(gainNode, 0.008, 1.8, 0.05, t0);
+  const isZen = currentMood === 'zen';
+  const endTime = env(
+    gainNode,
+    0.008,
+    isZen ? 2.2 : 1.8,
+    isZen ? 0.032 : 0.05,
+    t0
+  );
 
   let panner: StereoPannerNode | null = null;
   if (typeof ctx.createStereoPanner === 'function') {
@@ -294,11 +318,13 @@ function playSparklePluck(): void {
 
 function scheduleNextSparkle(): void {
   if (!isRunning) return;
-  // Menu: 2.5 to 6.0 s; Game: slightly more often (2.0 to 4.5 s)
+  // Game: 2.0-4.5s; Menu: 2.5-6.0s; Zen: 5.5-10.5s (fewer, gentler)
   const delayMs =
     currentMood === 'game'
       ? 2000 + Math.random() * 2500
-      : 2500 + Math.random() * 3500;
+      : currentMood === 'zen'
+        ? 5500 + Math.random() * 5000
+        : 2500 + Math.random() * 3500;
 
   sparkleTimerId = window.setTimeout(() => {
     if (!isRunning) return;
@@ -422,8 +448,9 @@ export function setMusicMood(mood: MusicMood): void {
   if (!nodes || !isRunning) return;
 
   const t0 = nodes.ctx.currentTime;
-  const targetPad = mood === 'menu' ? 0.7 : 1.0;
+  const targetPad = getPadGainForMood(mood);
   const targetPulse = mood === 'game' ? 1.0 : 0.0;
+  const targetCutoff = mood === 'zen' ? 720 : 900;
 
   nodes.padMoodGain.gain.cancelScheduledValues(t0);
   nodes.padMoodGain.gain.setValueAtTime(nodes.padMoodGain.gain.value, t0);
@@ -438,6 +465,25 @@ export function setMusicMood(mood: MusicMood): void {
     targetPulse,
     t0 + MOOD_CROSSFADE_S
   );
+
+  nodes.padLPF.frequency.cancelScheduledValues(t0);
+  nodes.padLPF.frequency.setValueAtTime(nodes.padLPF.frequency.value, t0);
+  nodes.padLPF.frequency.linearRampToValueAtTime(
+    targetCutoff,
+    t0 + MOOD_CROSSFADE_S
+  );
+
+  // Reschedule chord & sparkle timers immediately when switching to/from Zen
+  if (chordTimerId !== null) {
+    window.clearTimeout(chordTimerId);
+    chordTimerId = null;
+    scheduleNextChord();
+  }
+  if (sparkleTimerId !== null) {
+    window.clearTimeout(sparkleTimerId);
+    sparkleTimerId = null;
+    scheduleNextSparkle();
+  }
 }
 
 /**

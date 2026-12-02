@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { playSfx } from '../../audio';
+import { BOOSTER_PRICES } from '../../config/economy';
 import {
   getDailyDifficultyConfig,
   getDailyWeekdayLabel,
@@ -22,23 +23,42 @@ import {
   getRecentDailyCalendar,
   getUtcDateKey,
 } from '../../game/daily';
-import { loadSave, SAVE_CHANGED_EVENT } from '../../state/save';
-import { Button, DailyResultScreen, IconButton, Panel } from '../components';
+import {
+  loadSave,
+  purchaseStreakFreeze,
+  SAVE_CHANGED_EVENT,
+} from '../../state/save';
+import {
+  Button,
+  CoinIcon,
+  DailyResultScreen,
+  IconButton,
+  Panel,
+} from '../components';
 
 export interface DailyScreenProps {
   onBackHome: () => void;
   onPlayDaily: (dateKey: number, isPractice: boolean) => void;
+  onOpenShop?: () => void;
 }
 
-export function DailyScreen({ onBackHome, onPlayDaily }: DailyScreenProps) {
+export function DailyScreen({
+  onBackHome,
+  onPlayDaily,
+  onOpenShop,
+}: DailyScreenProps) {
   const [todayKey, setTodayKey] = useState(() => getUtcDateKey());
   const [unlockInfo, setUnlockInfo] = useState(() => getNextDailyUnlockInfo());
   const [dailySave, setDailySave] = useState(() => loadSave().daily);
+  const [coins, setCoins] = useState(() => loadSave().coins);
+  const [freezeNotice, setFreezeNotice] = useState<'none' | 'bought' | 'low_coins'>('none');
   const [resultModalOpen, setResultModalOpen] = useState(false);
 
   useEffect(() => {
     const syncSave = () => {
-      setDailySave(loadSave().daily);
+      const save = loadSave();
+      setDailySave(save.daily);
+      setCoins(save.coins);
     };
     window.addEventListener('focus', syncSave);
     window.addEventListener(SAVE_CHANGED_EVENT, syncSave);
@@ -238,12 +258,70 @@ export function DailyScreen({ onBackHome, onPlayDaily }: DailyScreenProps) {
                   aria-hidden="true"
                   className="h-5 w-5 text-[var(--md-violet)]"
                 />
-                <span>{dailySave.streakFreezes}</span>
+                <span>
+                  {dailySave.streakFreezes}/{BOOSTER_PRICES.streakFreezeMaxStack}
+                </span>
               </div>
               <span className="text-[11px] font-semibold text-[var(--md-text-muted)]">
                 Streak freezes
               </span>
             </div>
+          </div>
+
+          <div className="flex flex-col gap-[var(--md-space-2)] rounded-[var(--md-radius-md)] border border-[var(--md-hairline)] bg-[var(--md-surface)] px-[var(--md-space-3)] py-[var(--md-space-2)]">
+            <div className="flex items-center justify-between gap-[var(--md-space-2)]">
+              <div className="min-w-0">
+                <p className="font-display text-xs font-bold text-[var(--md-text)]">
+                  Buy Streak Freeze
+                </p>
+                <p className="text-[11px] text-[var(--md-text-muted)]">
+                  Saves a Daily streak once (stack up to{' '}
+                  {BOOSTER_PRICES.streakFreezeMaxStack})
+                </p>
+              </div>
+              <Button
+                variant="surface"
+                size="sm"
+                disabled={
+                  dailySave.streakFreezes >= BOOSTER_PRICES.streakFreezeMaxStack
+                }
+                onClick={() => {
+                  const res = purchaseStreakFreeze();
+                  setDailySave(res.save.daily);
+                  setCoins(res.save.coins);
+                  if (res.ok) {
+                    playSfx('coin');
+                    setFreezeNotice('bought');
+                  } else if (res.reason === 'insufficient_coins') {
+                    setFreezeNotice('low_coins');
+                  }
+                }}
+                className="shrink-0 tabular-nums"
+              >
+                <CoinIcon className="h-3.5 w-3.5 shrink-0" />
+                {dailySave.streakFreezes >= BOOSTER_PRICES.streakFreezeMaxStack
+                  ? 'Full'
+                  : BOOSTER_PRICES.streakFreeze}
+              </Button>
+            </div>
+
+            {freezeNotice === 'low_coins' && (
+              <div className="flex items-center justify-between gap-[var(--md-space-2)] border-t border-[var(--md-hairline)] pt-[var(--md-space-2)] text-xs">
+                <span className="text-[var(--md-text-muted)] tabular-nums">
+                  Need {BOOSTER_PRICES.streakFreeze} coins (have {coins}).
+                </span>
+                {onOpenShop && (
+                  <Button variant="secondary" size="sm" onClick={onOpenShop}>
+                    Get coins
+                  </Button>
+                )}
+              </div>
+            )}
+            {freezeNotice === 'bought' && (
+              <p className="border-t border-[var(--md-hairline)] pt-[var(--md-space-2)] text-xs font-semibold text-[var(--md-mint)]">
+                Streak Freeze added!
+              </p>
+            )}
           </div>
 
           <div className="h-px bg-[var(--md-hairline)]" />

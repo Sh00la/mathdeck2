@@ -53,6 +53,7 @@ export const SOUND_NAMES = [
   'unlock',
   'hint',
   'rewind',
+  'tick',
 ] as const;
 
 export type SfxName = (typeof SOUND_NAMES)[number] | 'streak' | 'star';
@@ -871,6 +872,16 @@ export function playSfx(name: SfxName, options?: PlaySfxOptions): void {
         startTime: t0,
         decay: 0.25,
         gain: 0.16,
+      });
+      break;
+
+    case 'tick':
+      playTone(g, {
+        type: 'triangle',
+        freq: 1000,
+        startTime: t0,
+        decay: 0.035,
+        gain: 0.08,
       });
       break;
   }

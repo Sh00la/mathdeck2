@@ -142,6 +142,7 @@ export function TutorialScreen({
     <GameProvider
       key={`tutorial-lesson-${lesson.id}`}
       initialGame={lesson.createInitialState()}
+      tutorialMode
       skipSaveRecording
     >
       <TutorialLessonPlayer

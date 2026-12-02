@@ -7,21 +7,38 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { setMusicMood, startMusic, stopMusic } from './audio';
 import { getCurrentQuestTarget } from './game/worlds';
-import type { DailyLevelRef, QuestLevelRef } from './state/gameStore';
+import { markEconomySessionStarted } from './services/ads';
+import type {
+  DailyLevelRef,
+  QuestLevelRef,
+  ZenTargetRef,
+} from './state/gameStore';
 import { loadSave } from './state/save';
 import { SettingsProvider } from './state/settingsStore';
 import type { WorldId } from './theme';
-import { WorldBackdrop } from './ui/components';
+import { EconomyOverlayHost, WorldBackdrop } from './ui/components';
 import { DailyScreen } from './ui/screens/DailyScreen';
 import { GameScreen } from './ui/screens/GameScreen';
 import { HomeScreen } from './ui/screens/HomeScreen';
 import { LearnScreen } from './ui/screens/LearnScreen';
+import { PairRushScreen } from './ui/screens/PairRushScreen';
 import { QuestScreen } from './ui/screens/QuestScreen';
 import { SelfTestScreen } from './ui/screens/SelfTestScreen';
+import { ShopScreen } from './ui/screens/ShopScreen';
 import { SoundLabScreen } from './ui/screens/SoundLabScreen';
+import { StatsScreen } from './ui/screens/StatsScreen';
 import { TutorialScreen } from './ui/screens/TutorialScreen';
 
-type Screen = 'tutorial' | 'home' | 'quest' | 'daily' | 'learn' | 'game';
+type Screen =
+  | 'tutorial'
+  | 'home'
+  | 'quest'
+  | 'daily'
+  | 'learn'
+  | 'shop'
+  | 'stats'
+  | 'pairrush'
+  | 'game';
 
 const SCREEN_RANK: Record<Screen, number> = {
   tutorial: 0,
@@ -29,6 +46,9 @@ const SCREEN_RANK: Record<Screen, number> = {
   quest: 2,
   daily: 2,
   learn: 2,
+  shop: 2,
+  stats: 2,
+  pairrush: 3,
   game: 3,
 };
 
@@ -71,9 +91,13 @@ const SCREEN_VARIANTS = {
 
 function AppContent({
   screen,
+  gameOrigin,
+  onGameOriginChange,
   onNavigate,
 }: {
   screen: Screen;
+  gameOrigin: 'quest' | 'daily' | 'zen';
+  onGameOriginChange: (origin: 'quest' | 'daily' | 'zen') => void;
   onNavigate: (next: Screen) => void;
 }) {
   const prefersReducedMotion = Boolean(useReducedMotion());
@@ -82,11 +106,13 @@ function AppContent({
   const [questInitialWorld, setQuestInitialWorld] = useState<number | null>(
     null
   );
-  const [gameOrigin, setGameOrigin] = useState<'quest' | 'daily'>('quest');
   const [activeQuestLevel, setActiveQuestLevel] =
     useState<QuestLevelRef | null>(null);
   const [activeDailyLevel, setActiveDailyLevel] =
     useState<DailyLevelRef | null>(null);
+  const [activeZenTarget, setActiveZenTarget] = useState<ZenTargetRef | null>(
+    null
+  );
   const [tutorialOrigin, setTutorialOrigin] = useState<'first-run' | 'learn'>(
     'first-run'
   );
@@ -96,23 +122,42 @@ function AppContent({
     accentColor?: string;
   }>({ world: 'valley' });
 
+  const [gameShopOverlayOpen, setGameShopOverlayOpen] = useState(false);
+  const [shopReturnScreen, setShopReturnScreen] = useState<Screen>('home');
+
   const navigateTo = useCallback(
     (next: Screen) => {
       const prevRank = SCREEN_RANK[prevScreenRef.current];
       const nextRank = SCREEN_RANK[next];
       setDirection(nextRank >= prevRank ? 1 : -1);
       prevScreenRef.current = next;
+      setGameShopOverlayOpen(false);
       if (
         next === 'home' ||
         next === 'daily' ||
         next === 'learn' ||
-        next === 'tutorial'
+        next === 'shop' ||
+        next === 'stats' ||
+        next === 'tutorial' ||
+        next === 'pairrush'
       ) {
         setBackdrop({ world: 'valley' });
       }
       onNavigate(next);
     },
     [onNavigate]
+  );
+
+  const handleOpenShopFrom = useCallback(
+    (origin: Screen) => {
+      if (origin === 'game') {
+        setGameShopOverlayOpen(true);
+        return;
+      }
+      setShopReturnScreen(origin);
+      navigateTo('shop');
+    },
+    [navigateTo]
   );
 
   const handleWorldChange = useCallback(
@@ -132,6 +177,18 @@ function AppContent({
     navigateTo('daily');
   }, [navigateTo]);
 
+  const handleOpenZenFromHome = useCallback(() => {
+    onGameOriginChange('zen');
+    setActiveQuestLevel(null);
+    setActiveDailyLevel(null);
+    setActiveZenTarget({});
+    navigateTo('game');
+  }, [navigateTo, onGameOriginChange]);
+
+  const handleOpenPairRushFromHome = useCallback(() => {
+    navigateTo('pairrush');
+  }, [navigateTo]);
+
   const handleOpenLearnFromHome = useCallback(() => {
     navigateTo('learn');
   }, [navigateTo]);
@@ -148,29 +205,34 @@ function AppContent({
   const handleSelectQuestLevel = useCallback(
     (worldIndex: number, levelNumber: number) => {
       setQuestInitialWorld(worldIndex);
-      setGameOrigin('quest');
+      onGameOriginChange('quest');
       setActiveDailyLevel(null);
+      setActiveZenTarget(null);
       setActiveQuestLevel({ worldIndex, levelNumber });
       navigateTo('game');
     },
-    [navigateTo]
+    [navigateTo, onGameOriginChange]
   );
 
   const handlePlayDaily = useCallback(
     (dateKey: number, isPractice: boolean) => {
-      setGameOrigin('daily');
+      onGameOriginChange('daily');
       setActiveQuestLevel(null);
+      setActiveZenTarget(null);
       setActiveDailyLevel({ dateKey, isPractice });
       navigateTo('game');
     },
-    [navigateTo]
+    [navigateTo, onGameOriginChange]
   );
 
   const isMenuBackdropScreen =
     screen === 'home' ||
     screen === 'daily' ||
     screen === 'learn' ||
-    screen === 'tutorial';
+    screen === 'shop' ||
+    screen === 'stats' ||
+    screen === 'tutorial' ||
+    screen === 'pairrush';
   const activeWorld: WorldId = isMenuBackdropScreen ? 'valley' : backdrop.world;
   const activeAccent: string | undefined = isMenuBackdropScreen
     ? undefined
@@ -210,13 +272,30 @@ function AppContent({
               <HomeScreen
                 onPlay={handleOpenQuestFromHome}
                 onDaily={handleOpenDailyFromHome}
+                onZen={handleOpenZenFromHome}
+                onPairRush={handleOpenPairRushFromHome}
                 onLearn={handleOpenLearnFromHome}
+                onShop={() => handleOpenShopFrom('home')}
+                onStats={() => navigateTo('stats')}
               />
             ) : screen === 'daily' ? (
               <DailyScreen
                 onBackHome={() => navigateTo('home')}
                 onPlayDaily={handlePlayDaily}
+                onOpenShop={() => handleOpenShopFrom('daily')}
               />
+            ) : screen === 'shop' ? (
+              <ShopScreen
+                onBack={() => navigateTo(shopReturnScreen)}
+                onOpenStats={() => navigateTo('stats')}
+              />
+            ) : screen === 'stats' ? (
+              <StatsScreen
+                onBack={() => navigateTo('home')}
+                onOpenShop={() => handleOpenShopFrom('stats')}
+              />
+            ) : screen === 'pairrush' ? (
+              <PairRushScreen onBackHome={() => navigateTo('home')} />
             ) : screen === 'learn' ? (
               <LearnScreen
                 onBackHome={() => navigateTo('home')}
@@ -233,16 +312,38 @@ function AppContent({
               <GameScreen
                 questTarget={gameOrigin === 'quest' ? activeQuestLevel : null}
                 dailyTarget={gameOrigin === 'daily' ? activeDailyLevel : null}
+                zenTarget={gameOrigin === 'zen' ? activeZenTarget : null}
                 onBack={() =>
-                  navigateTo(gameOrigin === 'daily' ? 'daily' : 'quest')
+                  navigateTo(
+                    gameOrigin === 'daily'
+                      ? 'daily'
+                      : gameOrigin === 'zen'
+                        ? 'home'
+                        : 'quest'
+                  )
                 }
                 onHome={() => navigateTo('home')}
+                onOpenShop={() => handleOpenShopFrom('game')}
                 onWorldChange={handleWorldChange}
               />
             )}
           </motion.div>
         </AnimatePresence>
       </div>
+
+      {gameShopOverlayOpen && (
+        <div className="md-bg-gradient fixed inset-0 z-50 flex justify-center overflow-y-auto">
+          <div className="w-full max-w-[480px]">
+            <ShopScreen
+              onBack={() => setGameShopOverlayOpen(false)}
+              onOpenStats={() => {
+                setGameShopOverlayOpen(false);
+                navigateTo('stats');
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -254,9 +355,13 @@ export default function App() {
     if (selfTest || soundLab) return 'home';
     return loadSave().learn.tutorialCompleted ? 'home' : 'tutorial';
   });
+  const [gameOrigin, setGameOrigin] = useState<'quest' | 'daily' | 'zen'>(
+    'quest'
+  );
 
   useEffect(() => {
     if (selfTest || soundLab) return;
+    markEconomySessionStarted();
     startMusic('menu');
     return () => {
       stopMusic();
@@ -265,8 +370,14 @@ export default function App() {
 
   useEffect(() => {
     if (selfTest || soundLab) return;
-    setMusicMood(screen === 'game' ? 'game' : 'menu');
-  }, [screen, selfTest, soundLab]);
+    if (screen === 'game') {
+      setMusicMood(gameOrigin === 'zen' ? 'zen' : 'game');
+    } else if (screen === 'pairrush') {
+      setMusicMood('game');
+    } else {
+      setMusicMood('menu');
+    }
+  }, [screen, gameOrigin, selfTest, soundLab]);
 
   if (selfTest) {
     return (
@@ -286,7 +397,13 @@ export default function App() {
 
   return (
     <SettingsProvider>
-      <AppContent screen={screen} onNavigate={setScreen} />
+      <AppContent
+        screen={screen}
+        gameOrigin={gameOrigin}
+        onGameOriginChange={setGameOrigin}
+        onNavigate={setScreen}
+      />
+      <EconomyOverlayHost />
     </SettingsProvider>
   );
 }

@@ -495,8 +495,14 @@ export function parkToFreeCell(
   };
 }
 
-export function rewindMoves(state: GameState, steps = 5): GameState {
-  if (state.rewindUsed || state.history.length === 0) return state;
+export function rewindMoves(
+  state: GameState,
+  steps = 5,
+  allowExtra = false
+): GameState {
+  if ((!allowExtra && state.rewindUsed) || state.history.length === 0) {
+    return state;
+  }
 
   const actualSteps = Math.min(steps, state.history.length);
   const targetIndex = state.history.length - actualSteps;
@@ -515,6 +521,16 @@ export function rewindMoves(state: GameState, steps = 5): GameState {
     rewindUsed: true,
     history: state.history.slice(0, targetIndex),
     status: 'playing',
+  };
+}
+
+export function addBonusMoves(state: GameState, amount = 3): GameState {
+  if (amount <= 0 || state.status === 'won') return state;
+  const nextMoves = state.movesLeft + Math.floor(amount);
+  return {
+    ...state,
+    movesLeft: nextMoves,
+    status: nextMoves > 0 ? 'playing' : state.status,
   };
 }
 

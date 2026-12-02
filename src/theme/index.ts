@@ -3,6 +3,8 @@ export {
   tokens,
   resolveTheme,
   applyThemeTokens,
+  type BaseThemeId,
+  type ProThemeId,
   type ThemeId,
   type ThemePreference,
   type ThemeTokens,

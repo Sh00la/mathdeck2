@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
+  BarChart3,
   BookOpen,
   CalendarDays,
   Flame,
-  Lock,
+  Leaf,
   Play,
   Settings,
+  ShoppingBag,
+  Zap,
 } from 'lucide-react';
 import { getEffectiveStreak, getUtcDateKey } from '../../game/daily';
 import { Button, CoinIcon, IconButton, SettingsModal } from '../components';
@@ -14,7 +17,11 @@ import { loadSave, SAVE_CHANGED_EVENT } from '../../state/save';
 interface HomeScreenProps {
   onPlay: () => void;
   onDaily: () => void;
+  onZen: () => void;
+  onPairRush: () => void;
   onLearn: () => void;
+  onShop?: () => void;
+  onStats?: () => void;
 }
 
 interface FannedLogoCard {
@@ -45,7 +52,15 @@ const FANNED_CARDS: FannedLogoCard[] = [
   },
 ];
 
-export function HomeScreen({ onPlay, onDaily, onLearn }: HomeScreenProps) {
+export function HomeScreen({
+  onPlay,
+  onDaily,
+  onZen,
+  onPairRush,
+  onLearn,
+  onShop,
+  onStats,
+}: HomeScreenProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [coins, setCoins] = useState(() => loadSave().coins);
   const [dailyStreak, setDailyStreak] = useState(() =>
@@ -71,15 +86,20 @@ export function HomeScreen({ onPlay, onDaily, onLearn }: HomeScreenProps) {
     <div className="relative flex min-h-dvh w-full flex-col justify-between px-[var(--md-space-4)] py-[var(--md-space-6)]">
       <header className="flex items-center justify-between gap-[var(--md-space-3)]">
         <div className="flex items-center gap-[var(--md-space-4)]">
-          <div
+          <button
+            type="button"
+            onClick={onShop}
+            disabled={!onShop}
             aria-label={`Coins: ${coins}`}
-            className="flex min-h-[44px] items-center gap-[var(--md-space-2)]"
+            className={`flex min-h-[44px] items-center gap-[var(--md-space-2)] transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] ${
+              onShop ? 'cursor-pointer active:scale-95' : ''
+            }`}
           >
             <CoinIcon className="h-6 w-6 shrink-0" />
             <span className="font-display text-lg font-bold tabular-nums text-[var(--md-text)]">
               {coins}
             </span>
-          </div>
+          </button>
 
           <button
             type="button"
@@ -101,12 +121,19 @@ export function HomeScreen({ onPlay, onDaily, onLearn }: HomeScreenProps) {
           </button>
         </div>
 
-        <IconButton
-          aria-label="Settings"
-          onClick={() => setSettingsOpen(true)}
-        >
-          <Settings className="h-5 w-5" />
-        </IconButton>
+        <div className="flex items-center gap-[var(--md-space-1)]">
+          {onStats && (
+            <IconButton aria-label="Stats" onClick={onStats}>
+              <BarChart3 className="h-5 w-5" />
+            </IconButton>
+          )}
+          <IconButton
+            aria-label="Settings"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings className="h-5 w-5" />
+          </IconButton>
+        </div>
       </header>
 
       <main className="flex flex-1 flex-col items-center justify-center gap-[var(--md-space-8)] py-[var(--md-space-6)]">
@@ -153,7 +180,7 @@ export function HomeScreen({ onPlay, onDaily, onLearn }: HomeScreenProps) {
           Play
         </Button>
 
-        <div className="grid grid-cols-3 gap-[var(--md-space-2)]">
+        <div className="grid grid-cols-2 gap-[var(--md-space-2)]">
           <Button
             variant="surface"
             size="sm"
@@ -166,11 +193,20 @@ export function HomeScreen({ onPlay, onDaily, onLearn }: HomeScreenProps) {
           <Button
             variant="surface"
             size="sm"
-            disabled
+            onClick={onZen}
             className="w-full px-[var(--md-space-2)] text-xs sm:text-sm"
           >
-            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <Leaf className="h-3.5 w-3.5 shrink-0 text-[var(--md-mint)]" aria-hidden="true" />
             <span>Zen</span>
+          </Button>
+          <Button
+            variant="surface"
+            size="sm"
+            onClick={onPairRush}
+            className="w-full px-[var(--md-space-2)] text-xs sm:text-sm"
+          >
+            <Zap className="h-3.5 w-3.5 shrink-0 text-[var(--md-gold)]" aria-hidden="true" />
+            <span>Pair Rush</span>
           </Button>
           <Button
             variant="surface"
@@ -182,11 +218,24 @@ export function HomeScreen({ onPlay, onDaily, onLearn }: HomeScreenProps) {
             <span>Learn</span>
           </Button>
         </div>
+
+        {onShop && (
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={onShop}
+            className="w-full"
+          >
+            <ShoppingBag className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Shop</span>
+          </Button>
+        )}
       </footer>
 
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+        onOpenShop={onShop}
       />
     </div>
   );

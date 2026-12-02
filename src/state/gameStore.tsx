@@ -8,7 +8,9 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { useState } from 'react';
 import { playSfx, type PlaySfxOptions, type SfxName } from '../audio';
+import { BOOSTER_PRICES } from '../config/economy';
 import { triggerHaptic, type HapticPatternName } from '../ui/haptics';
 import {
   DIFFICULTY_PRESETS,
@@ -16,6 +18,7 @@ import {
   type DifficultyId,
 } from '../game/level';
 import {
+  addBonusMoves as addBonusMovesPure,
   calculateStars,
   canParkSelectedCard,
   deselectCard as deselectCardPure,
@@ -36,6 +39,7 @@ import {
   generateDailyLevel,
   getDailyDifficultyConfig,
   getPuzzleNumber,
+  getUtcDateKey,
   type DailyActionKind,
 } from '../game/daily';
 import {
@@ -47,12 +51,18 @@ import {
 } from '../game/worlds';
 import type { Card, GameState } from '../game/types';
 import {
+  SAVE_CHANGED_EVENT,
   calculateCoinReward,
+  consumeProDailyHint,
   getLevelBestKey,
+  getProDailyHintsRemaining,
   loadSave,
   recordDailyResult,
   recordLevelWin,
   recordQuestLevelWin,
+  recordZenLevelCompleted,
+  recordZenLevelPlayed,
+  spendCoins,
 } from './save';
 
 export interface RejectionFeedback {
@@ -116,12 +126,34 @@ export interface DailyLevelRef {
   isPractice: boolean;
 }
 
+export interface ZenTargetRef {
+  initialSeed?: number;
+  initialPreset?: 'easy' | 'medium';
+}
+
+interface ZenUndoSnapshot {
+  game: GameState;
+  consecutiveClears: number;
+  bestStreak: number;
+}
+
+export interface LowCoinsPrompt {
+  reason: string;
+  needed: number;
+  nonce: number;
+}
+
 interface StoreState {
   seed: number;
   presetId: DifficultyId;
   manualPresetOverride: boolean;
   questLevel: QuestLevelRef | null;
   dailyLevel: DailyLevelRef | null;
+  zenMode: boolean;
+  zenSessionCompleted: number;
+  zenUndoStack: ZenUndoSnapshot[];
+  hintsUsedThisLevel: number;
+  plusMovesUsedThisLevel: boolean;
   initialGame: GameState;
   game: GameState;
   initialCardCount: number;
@@ -153,7 +185,15 @@ type GameAction =
   | { type: 'SUBMIT_TO_TARGET'; targetIndex: number }
   | { type: 'DRAW_FROM_STOCK' }
   | { type: 'PARK_TO_FREE_CELL'; cellIndex: 0 | 1 }
-  | { type: 'REWIND' }
+  | { type: 'REWIND'; allowExtra?: boolean }
+  | { type: 'UNDO_ONE_MOVE' }
+  | { type: 'APPLY_HINT'; move: SolverMove; ensurePlayableMove?: boolean }
+  | { type: 'SHOW_HINT_DEAD_END' }
+  | {
+      type: 'ADD_BONUS_MOVES';
+      amount: number;
+      markPlusMovesUsed: boolean;
+    }
   | { type: 'REQUEST_HINT' }
   | { type: 'CLEAR_HINT'; nonce: number }
   | { type: 'CLEAR_UNLOCKED'; nonce: number }
@@ -215,6 +255,22 @@ function readLevelBest(
   return typeof best === 'number' && Number.isFinite(best) ? best : null;
 }
 
+const ZEN_UNLIMITED_MOVES = 999;
+
+function pickRandomZenSeed(): { seed: number; presetId: 'easy' | 'medium' } {
+  const seed = 1 + Math.floor(Math.random() * 900_000_000);
+  const presetId: 'easy' | 'medium' = Math.random() < 0.5 ? 'easy' : 'medium';
+  return { seed, presetId };
+}
+
+function normalizeZenGameState(game: GameState): GameState {
+  return {
+    ...game,
+    movesLeft: ZEN_UNLIMITED_MOVES,
+    status: game.status === 'lost' ? 'playing' : game.status,
+  };
+}
+
 function createGeneratedStoreState(
   seed: number,
   presetId: DifficultyId,
@@ -224,7 +280,9 @@ function createGeneratedStoreState(
   prevSfxSeq = 0,
   dealNonce = 1,
   questLevel: QuestLevelRef | null = null,
-  dailyLevel: DailyLevelRef | null = null
+  dailyLevel: DailyLevelRef | null = null,
+  zenMode = false,
+  zenSessionCompleted = 0
 ): StoreState {
   const difficultyConfig = dailyLevel
     ? getDailyDifficultyConfig(dailyLevel.dateKey)
@@ -247,16 +305,22 @@ function createGeneratedStoreState(
     const generated = dailyLevel
       ? generateDailyLevel(dailyLevel.dateKey)
       : generateLevel(resolvedSeed, difficultyConfig);
-    const gameWithLevel: GameState = {
+    const baseGame: GameState = {
       ...generated.state,
       levelNumber: resolvedLevelNumber,
     };
+    const gameWithLevel = zenMode ? normalizeZenGameState(baseGame) : baseGame;
     return {
       seed: resolvedSeed,
       presetId: resolvedPresetId,
       manualPresetOverride,
       questLevel,
       dailyLevel,
+      zenMode,
+      zenSessionCompleted,
+      zenUndoStack: [],
+      hintsUsedThisLevel: 0,
+      plusMovesUsedThisLevel: false,
       initialGame: gameWithLevel,
       game: gameWithLevel,
       initialCardCount: countBoardCards(gameWithLevel),
@@ -264,9 +328,10 @@ function createGeneratedStoreState(
       bestStreak: 0,
       streakHistory: [],
       actionLog: [],
-      levelBestBeforeWin: dailyLevel
-        ? null
-        : readLevelBest(resolvedPresetId, generated.seedUsed, questLevel),
+      levelBestBeforeWin:
+        dailyLevel || zenMode
+          ? null
+          : readLevelBest(resolvedPresetId, generated.seedUsed, questLevel),
       winNonce: prevWinNonce,
       sfxSeq: prevSfxSeq,
       sfxEvent: null,
@@ -294,6 +359,11 @@ function createGeneratedStoreState(
       manualPresetOverride,
       questLevel,
       dailyLevel,
+      zenMode,
+      zenSessionCompleted,
+      zenUndoStack: [],
+      hintsUsedThisLevel: 0,
+      plusMovesUsedThisLevel: false,
       initialGame: {
         ...EMPTY_ERROR_GAME_STATE,
         levelNumber: resolvedLevelNumber,
@@ -333,23 +403,32 @@ function createInitialStoreState({
   initialGame,
   questTarget,
   dailyTarget,
+  zenTarget,
 }: {
   initialGame?: GameState;
   questTarget?: QuestLevelRef | null;
   dailyTarget?: DailyLevelRef | null;
+  zenTarget?: ZenTargetRef | null;
 }): StoreState {
   if (initialGame) {
+    const isZen = Boolean(zenTarget);
+    const preparedGame = isZen ? normalizeZenGameState(initialGame) : initialGame;
     return {
-      seed: 1,
-      presetId: 'easy',
+      seed: zenTarget?.initialSeed ?? 1,
+      presetId: zenTarget?.initialPreset ?? 'easy',
       manualPresetOverride: false,
       questLevel: null,
       dailyLevel: null,
-      initialGame,
-      game: initialGame,
-      initialCardCount: countBoardCards(initialGame),
-      consecutiveClears: initialGame.streak,
-      bestStreak: initialGame.streak,
+      zenMode: isZen,
+      zenSessionCompleted: 0,
+      zenUndoStack: [],
+      hintsUsedThisLevel: 0,
+      plusMovesUsedThisLevel: false,
+      initialGame: preparedGame,
+      game: preparedGame,
+      initialCardCount: countBoardCards(preparedGame),
+      consecutiveClears: preparedGame.streak,
+      bestStreak: preparedGame.streak,
       streakHistory: [],
       actionLog: [],
       levelBestBeforeWin: null,
@@ -357,10 +436,10 @@ function createInitialStoreState({
       sfxSeq: 0,
       sfxEvent: null,
       solverMeta: {
-        par: initialGame.par,
+        par: preparedGame.par,
         elapsedMs: 0,
         nodesVisited: 0,
-        seedUsed: 1,
+        seedUsed: zenTarget?.initialSeed ?? 1,
       },
       rejection: null,
       freeCellRejection: null,
@@ -374,6 +453,30 @@ function createInitialStoreState({
       wasteFlipKey: 0,
     };
   }
+  if (zenTarget) {
+    const picked =
+      zenTarget.initialSeed !== undefined
+        ? {
+            seed: zenTarget.initialSeed,
+            presetId:
+              zenTarget.initialPreset ??
+              (zenTarget.initialSeed % 2 === 0 ? 'easy' : 'medium'),
+          }
+        : pickRandomZenSeed();
+    return createGeneratedStoreState(
+      picked.seed,
+      picked.presetId,
+      1,
+      false,
+      0,
+      0,
+      1,
+      null,
+      null,
+      true,
+      0
+    );
+  }
   if (dailyTarget) {
     return createGeneratedStoreState(
       dailyTarget.dateKey,
@@ -384,7 +487,9 @@ function createInitialStoreState({
       0,
       1,
       null,
-      dailyTarget
+      dailyTarget,
+      false,
+      0
     );
   }
   if (questTarget) {
@@ -397,10 +502,12 @@ function createInitialStoreState({
       0,
       1,
       questTarget,
-      null
+      null,
+      false,
+      0
     );
   }
-  return createGeneratedStoreState(1, 'easy', 1, false, 0, 0, 1, null, null);
+  return createGeneratedStoreState(1, 'easy', 1, false, 0, 0, 1, null, null, false, 0);
 }
 
 function selectSfxName(count: number): SfxName {
@@ -514,9 +621,28 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
           cues.push({ name: 'momentum', delayMs: 240, haptic: 'momentum' });
         }
 
+        const nextGame = state.zenMode
+          ? normalizeZenGameState(result.state)
+          : result.state;
+        const nextZenUndoStack = state.zenMode
+          ? [
+              ...state.zenUndoStack,
+              {
+                game: state.game,
+                consecutiveClears: state.consecutiveClears,
+                bestStreak: state.bestStreak,
+              },
+            ]
+          : state.zenUndoStack;
+
         return {
           ...state,
-          game: result.state,
+          game: nextGame,
+          zenSessionCompleted:
+            state.zenMode && justWon
+              ? state.zenSessionCompleted + 1
+              : state.zenSessionCompleted,
+          zenUndoStack: nextZenUndoStack,
           consecutiveClears: nextConsecutive,
           bestStreak: nextBest,
           streakHistory: nextStreakHistory,
@@ -528,9 +654,10 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
           freeCellRejection: null,
           activeHint: null,
           hintDeadEndNotice: false,
-          momentumNoticeNonce: result.momentumTriggered
-            ? (state.momentumNoticeNonce ?? 0) + 1
-            : state.momentumNoticeNonce,
+          momentumNoticeNonce:
+            !state.zenMode && result.momentumTriggered
+              ? (state.momentumNoticeNonce ?? 0) + 1
+              : state.momentumNoticeNonce,
           unlockedFeedback:
             result.unlockedCardIds.length > 0
               ? {
@@ -562,8 +689,9 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
       };
     }
     case 'DRAW_FROM_STOCK': {
-      const nextGame = drawFromStockPure(state.game);
-      const drew = nextGame !== state.game;
+      const pureNext = drawFromStockPure(state.game);
+      const drew = pureNext !== state.game;
+      const nextGame = drew && state.zenMode ? normalizeZenGameState(pureNext) : pureNext;
       const nextStreakHistory = drew
         ? [
             ...state.streakHistory,
@@ -573,10 +701,22 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
             },
           ].slice(-5)
         : state.streakHistory;
+      const nextZenUndoStack =
+        drew && state.zenMode
+          ? [
+              ...state.zenUndoStack,
+              {
+                game: state.game,
+                consecutiveClears: state.consecutiveClears,
+                bestStreak: state.bestStreak,
+              },
+            ]
+          : state.zenUndoStack;
       const nextSeq = drew ? state.sfxSeq + 1 : state.sfxSeq;
       return {
         ...state,
         game: nextGame,
+        zenUndoStack: nextZenUndoStack,
         streakHistory: nextStreakHistory,
         actionLog: drew ? [...state.actionLog, 'draw'] : state.actionLog,
         sfxSeq: nextSeq,
@@ -591,11 +731,12 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
       };
     }
     case 'PARK_TO_FREE_CELL': {
-      const { state: nextGame, parked } = parkToFreeCellPure(
+      const { state: pureNext, parked } = parkToFreeCellPure(
         state.game,
         action.cellIndex
       );
       if (parked) {
+        const nextGame = state.zenMode ? normalizeZenGameState(pureNext) : pureNext;
         const nextStreakHistory = [
           ...state.streakHistory,
           {
@@ -603,10 +744,21 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
             bestStreak: state.bestStreak,
           },
         ].slice(-5);
+        const nextZenUndoStack = state.zenMode
+          ? [
+              ...state.zenUndoStack,
+              {
+                game: state.game,
+                consecutiveClears: state.consecutiveClears,
+                bestStreak: state.bestStreak,
+              },
+            ]
+          : state.zenUndoStack;
         const nextSeq = state.sfxSeq + 1;
         return {
           ...state,
           game: nextGame,
+          zenUndoStack: nextZenUndoStack,
           streakHistory: nextStreakHistory,
           actionLog: [...state.actionLog, 'park'],
           sfxSeq: nextSeq,
@@ -626,7 +778,11 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
       };
     }
     case 'REWIND': {
-      const rewoundGame = rewindMovesPure(state.game, 5);
+      const rewoundGame = rewindMovesPure(
+        state.game,
+        5,
+        Boolean(action.allowExtra)
+      );
       if (rewoundGame === state.game) {
         return state;
       }
@@ -650,6 +806,76 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
         clearFeedback: null,
       };
     }
+    case 'UNDO_ONE_MOVE': {
+      if (!state.zenMode || state.zenUndoStack.length === 0) {
+        return state;
+      }
+      const snap = state.zenUndoStack[state.zenUndoStack.length - 1];
+      const restoredGame: GameState = normalizeZenGameState({
+        ...snap.game,
+        selection: [],
+        rewindUsed: false,
+      });
+      const nextSeq = state.sfxSeq + 1;
+      return {
+        ...state,
+        game: restoredGame,
+        zenUndoStack: state.zenUndoStack.slice(0, -1),
+        consecutiveClears: snap.consecutiveClears,
+        bestStreak: snap.bestStreak,
+        sfxSeq: nextSeq,
+        sfxEvent: { id: nextSeq, cues: [{ name: 'rewind' }] },
+        rejection: null,
+        freeCellRejection: null,
+        activeHint: null,
+        hintDeadEndNotice: false,
+        unlockedFeedback: null,
+        clearFeedback: null,
+      };
+    }
+    case 'APPLY_HINT': {
+      const baseGame =
+        action.ensurePlayableMove && state.game.movesLeft <= 0
+          ? addBonusMovesPure(state.game, 1)
+          : state.game;
+      const nextSeq = state.sfxSeq + 1;
+      return {
+        ...state,
+        game: baseGame,
+        hintsUsedThisLevel: state.hintsUsedThisLevel + 1,
+        sfxSeq: nextSeq,
+        sfxEvent: { id: nextSeq, cues: [{ name: 'hint' }] },
+        activeHint: {
+          move: action.move,
+          nonce: (state.activeHint?.nonce ?? 0) + 1,
+        },
+        hintDeadEndNotice: false,
+      };
+    }
+    case 'SHOW_HINT_DEAD_END':
+      return {
+        ...state,
+        activeHint: null,
+        hintDeadEndNotice: true,
+      };
+    case 'ADD_BONUS_MOVES': {
+      const nextGame = addBonusMovesPure(state.game, action.amount);
+      if (nextGame === state.game) return state;
+      const nextSeq = state.sfxSeq + 1;
+      return {
+        ...state,
+        game: nextGame,
+        plusMovesUsedThisLevel:
+          state.plusMovesUsedThisLevel || action.markPlusMovesUsed,
+        sfxSeq: nextSeq,
+        sfxEvent: {
+          id: nextSeq,
+          cues: [{ name: 'momentum', haptic: 'momentum' }],
+        },
+        rejection: null,
+        freeCellRejection: null,
+      };
+    }
     case 'REQUEST_HINT': {
       if (state.game.status !== 'playing') return state;
       const hint = getOptimalHint(state.game);
@@ -657,6 +883,7 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
         const nextSeq = state.sfxSeq + 1;
         return {
           ...state,
+          hintsUsedThisLevel: state.hintsUsedThisLevel + 1,
           sfxSeq: nextSeq,
           sfxEvent: { id: nextSeq, cues: [{ name: 'hint' }] },
           activeHint: {
@@ -727,17 +954,21 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
       return {
         ...state,
         game: state.initialGame,
+        zenUndoStack: [],
+        hintsUsedThisLevel: 0,
+        plusMovesUsedThisLevel: false,
         consecutiveClears: 0,
         bestStreak: 0,
         streakHistory: [],
         actionLog: [],
-        levelBestBeforeWin: state.dailyLevel
-          ? null
-          : readLevelBest(
-              state.presetId,
-              state.solverMeta.seedUsed,
-              state.questLevel
-            ),
+        levelBestBeforeWin:
+          state.dailyLevel || state.zenMode
+            ? null
+            : readLevelBest(
+                state.presetId,
+                state.solverMeta.seedUsed,
+                state.questLevel
+              ),
         sfxEvent: null,
         rejection: null,
         freeCellRejection: null,
@@ -756,6 +987,8 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
           ? { ...state.dailyLevel, isPractice: true }
           : null,
         game: state.initialGame,
+        hintsUsedThisLevel: 0,
+        plusMovesUsedThisLevel: false,
         consecutiveClears: 0,
         bestStreak: 0,
         streakHistory: [],
@@ -772,6 +1005,22 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
         wasteFlipKey: 0,
       };
     case 'NEXT_LEVEL': {
+      if (state.zenMode) {
+        const picked = pickRandomZenSeed();
+        return createGeneratedStoreState(
+          picked.seed,
+          picked.presetId,
+          state.game.levelNumber + 1,
+          false,
+          state.winNonce,
+          state.sfxSeq,
+          state.dealNonce + 1,
+          null,
+          null,
+          true,
+          state.zenSessionCompleted
+        );
+      }
       if (state.questLevel) {
         const { worldIndex, levelNumber } = state.questLevel;
         let nextQuest: QuestLevelRef = state.questLevel;
@@ -792,7 +1041,9 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
           state.sfxSeq,
           state.dealNonce + 1,
           nextQuest,
-          null
+          null,
+          false,
+          0
         );
       }
       const nextLevelNumber = state.game.levelNumber + 1;
@@ -809,7 +1060,9 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
         state.sfxSeq,
         state.dealNonce + 1,
         null,
-        null
+        null,
+        false,
+        0
       );
     }
     case 'REGENERATE_LEVEL':
@@ -817,12 +1070,14 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
         action.seed,
         action.presetId,
         state.game.levelNumber,
-        true,
+        !state.zenMode,
         state.winNonce,
         state.sfxSeq,
         state.dealNonce + 1,
         null,
-        null
+        null,
+        state.zenMode,
+        state.zenSessionCompleted
       );
   }
 }
@@ -833,6 +1088,17 @@ interface GameContextValue {
   presetId: DifficultyId;
   questLevel: QuestLevelRef | null;
   dailyLevel: DailyLevelRef | null;
+  zenMode: boolean;
+  tutorialMode: boolean;
+  zenSessionCompleted: number;
+  canUndoOneMove: boolean;
+  hintsUsedThisLevel: number;
+  hintCost: number;
+  isProDailyHint: boolean;
+  extraRewindCost: number;
+  plusMovesCost: number;
+  plusMovesUsedThisLevel: boolean;
+  lowCoinsPrompt: LowCoinsPrompt | null;
   actionLog: DailyActionKind[];
   solverMeta: SolverMeta;
   selectedSum: number;
@@ -863,7 +1129,12 @@ interface GameContextValue {
   drawFromStock: () => void;
   parkToFreeCell: (cellIndex: 0 | 1) => void;
   rewind: () => void;
+  undoOneMove: () => void;
   requestHint: () => void;
+  usePlusThreeMoves: () => void;
+  grantRewardedBonusMoves: (amount?: number) => void;
+  grantRewardedFreeHint: () => void;
+  dismissLowCoinsPrompt: () => void;
   dismissHintDeadEnd: () => void;
   resetLevel: () => void;
   switchToDailyPractice: () => void;
@@ -879,26 +1150,37 @@ export function GameProvider({
   initialGame,
   questTarget,
   dailyTarget,
+  zenTarget,
+  tutorialMode = false,
   skipSaveRecording = false,
 }: {
   children: ReactNode;
   initialGame?: GameState;
   questTarget?: QuestLevelRef | null;
   dailyTarget?: DailyLevelRef | null;
+  zenTarget?: ZenTargetRef | null;
+  tutorialMode?: boolean;
   skipSaveRecording?: boolean;
 }) {
   const [store, dispatch] = useReducer(
     gameReducer,
-    { initialGame, questTarget, dailyTarget },
+    { initialGame, questTarget, dailyTarget, zenTarget },
     createInitialStoreState
   );
+  const [lowCoinsPrompt, setLowCoinsPrompt] = useState<LowCoinsPrompt | null>(
+    null
+  );
+  const [saveTick, setSaveTick] = useState(0);
   const recordedWinNoncesRef = useRef<Set<number>>(new Set());
   const recordedDailyRef = useRef<boolean>(false);
   const lastSfxEventIdRef = useRef<number>(0);
   const sfxTimersRef = useRef<number[]>([]);
 
   useEffect(() => {
+    const onSaveChanged = () => setSaveTick((t) => t + 1);
+    window.addEventListener(SAVE_CHANGED_EVENT, onSaveChanged);
     return () => {
+      window.removeEventListener(SAVE_CHANGED_EVENT, onSaveChanged);
       for (const id of sfxTimersRef.current) {
         window.clearTimeout(id);
       }
@@ -977,6 +1259,20 @@ export function GameProvider({
 
   useEffect(() => {
     if (skipSaveRecording) return;
+    if (!store.zenMode || store.generationError) return;
+    const zenPreset: 'easy' | 'medium' =
+      store.presetId === 'medium' ? 'medium' : 'easy';
+    recordZenLevelPlayed(store.solverMeta.seedUsed, zenPreset);
+  }, [
+    skipSaveRecording,
+    store.zenMode,
+    store.generationError,
+    store.presetId,
+    store.solverMeta.seedUsed,
+  ]);
+
+  useEffect(() => {
+    if (skipSaveRecording) return;
     if (store.dailyLevel) {
       if (store.dailyLevel.isPractice) return;
       if (store.game.status === 'won') {
@@ -993,6 +1289,13 @@ export function GameProvider({
     if (store.winNonce === 0 || store.game.status !== 'won') return;
     if (recordedWinNoncesRef.current.has(store.winNonce)) return;
     recordedWinNoncesRef.current.add(store.winNonce);
+
+    if (store.zenMode) {
+      const zenPreset: 'easy' | 'medium' =
+        store.presetId === 'medium' ? 'medium' : 'easy';
+      recordZenLevelCompleted(store.solverMeta.seedUsed, zenPreset);
+      return;
+    }
 
     const earnedStars = calculateStars(store.game.movesUsed, store.game.par);
     const reward = calculateCoinReward(
@@ -1018,6 +1321,7 @@ export function GameProvider({
   }, [
     skipSaveRecording,
     store.dailyLevel,
+    store.zenMode,
     finalizeDailyScoredAttempt,
     store.winNonce,
     store.game.status,
@@ -1099,12 +1403,116 @@ export function GameProvider({
     dispatch({ type: 'PARK_TO_FREE_CELL', cellIndex });
   }, []);
 
+  const isFreeEconomyMode = store.zenMode || tutorialMode;
+
   const rewind = useCallback(() => {
-    dispatch({ type: 'REWIND' });
+    if (store.game.history.length === 0) return;
+    if (!store.game.rewindUsed) {
+      dispatch({ type: 'REWIND', allowExtra: false });
+      return;
+    }
+    if (isFreeEconomyMode) {
+      dispatch({ type: 'REWIND', allowExtra: true });
+      return;
+    }
+    const res = spendCoins(BOOSTER_PRICES.extraRewind, 'extraRewinds');
+    if (!res.ok) {
+      setLowCoinsPrompt((prev) => ({
+        reason: 'Extra Rewind',
+        needed: BOOSTER_PRICES.extraRewind,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      return;
+    }
+    dispatch({ type: 'REWIND', allowExtra: true });
+  }, [store.game.history.length, store.game.rewindUsed, isFreeEconomyMode]);
+
+  const undoOneMove = useCallback(() => {
+    dispatch({ type: 'UNDO_ONE_MOVE' });
   }, []);
 
   const requestHint = useCallback(() => {
-    dispatch({ type: 'REQUEST_HINT' });
+    if (store.game.status !== 'playing') return;
+    const hint = getOptimalHint(store.game);
+    if (!hint.found || !hint.move) {
+      dispatch({ type: 'SHOW_HINT_DEAD_END' });
+      return;
+    }
+    if (isFreeEconomyMode || store.hintsUsedThisLevel === 0) {
+      dispatch({ type: 'APPLY_HINT', move: hint.move });
+      return;
+    }
+    const todayKey = getUtcDateKey();
+    if (getProDailyHintsRemaining(loadSave(), todayKey) > 0) {
+      consumeProDailyHint(todayKey);
+      dispatch({ type: 'APPLY_HINT', move: hint.move });
+      return;
+    }
+    const res = spendCoins(BOOSTER_PRICES.hintExtra, 'hintsPaid');
+    if (!res.ok) {
+      setLowCoinsPrompt((prev) => ({
+        reason: 'Hint',
+        needed: BOOSTER_PRICES.hintExtra,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      return;
+    }
+    dispatch({ type: 'APPLY_HINT', move: hint.move });
+  }, [store.game, store.hintsUsedThisLevel, isFreeEconomyMode]);
+
+  const usePlusThreeMoves = useCallback(() => {
+    if (store.zenMode || store.plusMovesUsedThisLevel) return;
+    if (store.game.status === 'won') return;
+    if (!isFreeEconomyMode) {
+      const res = spendCoins(BOOSTER_PRICES.plusThreeMoves, 'plusThreeMoves');
+      if (!res.ok) {
+        setLowCoinsPrompt((prev) => ({
+          reason: '+3 Moves',
+          needed: BOOSTER_PRICES.plusThreeMoves,
+          nonce: (prev?.nonce ?? 0) + 1,
+        }));
+        return;
+      }
+    }
+    dispatch({ type: 'ADD_BONUS_MOVES', amount: 3, markPlusMovesUsed: true });
+  }, [
+    store.zenMode,
+    store.plusMovesUsedThisLevel,
+    store.game.status,
+    isFreeEconomyMode,
+  ]);
+
+  const grantRewardedBonusMoves = useCallback((amount = 3) => {
+    dispatch({
+      type: 'ADD_BONUS_MOVES',
+      amount,
+      markPlusMovesUsed: false,
+    });
+  }, []);
+
+  const grantRewardedFreeHint = useCallback(() => {
+    const playableState =
+      store.game.movesLeft <= 0 || store.game.status === 'lost'
+        ? addBonusMovesPure(store.game, 1)
+        : store.game;
+    const hint = getOptimalHint(playableState);
+    if (hint.found && hint.move) {
+      dispatch({
+        type: 'APPLY_HINT',
+        move: hint.move,
+        ensurePlayableMove: true,
+      });
+    } else if (store.game.movesLeft <= 0) {
+      dispatch({
+        type: 'ADD_BONUS_MOVES',
+        amount: 1,
+        markPlusMovesUsed: false,
+      });
+    }
+  }, [store.game]);
+
+  const dismissLowCoinsPrompt = useCallback(() => {
+    setLowCoinsPrompt(null);
   }, []);
 
   const dismissHintDeadEnd = useCallback(() => {
@@ -1112,20 +1520,24 @@ export function GameProvider({
   }, []);
 
   const resetLevel = useCallback(() => {
+    setLowCoinsPrompt(null);
     dispatch({ type: 'RESET_LEVEL' });
   }, []);
 
   const switchToDailyPractice = useCallback(() => {
+    setLowCoinsPrompt(null);
     finalizeDailyScoredAttempt();
     dispatch({ type: 'SWITCH_TO_DAILY_PRACTICE' });
   }, [finalizeDailyScoredAttempt]);
 
   const nextLevel = useCallback(() => {
+    setLowCoinsPrompt(null);
     dispatch({ type: 'NEXT_LEVEL' });
   }, []);
 
   const regenerateLevel = useCallback(
     (seed: number, presetId: DifficultyId) => {
+      setLowCoinsPrompt(null);
       dispatch({ type: 'REGENERATE_LEVEL', seed, presetId });
     },
     []
@@ -1139,9 +1551,11 @@ export function GameProvider({
   const selectedWildCount = selectionStats.wildCount;
   const canPark = useMemo(() => canParkSelectedCard(store.game), [store.game]);
   const deadEnd = useMemo(
-    () => (store.generationError ? false : detectDeadEnd(store.game)),
+    () =>
+      store.zenMode || store.generationError ? false : detectDeadEnd(store.game),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
+      store.zenMode,
       store.generationError,
       store.game.columns,
       store.game.stock,
@@ -1159,12 +1573,15 @@ export function GameProvider({
 
   const coinsAwarded = useMemo(
     () =>
-      store.game.status === 'won' && !store.dailyLevel?.isPractice
+      store.game.status === 'won' &&
+      !store.dailyLevel?.isPractice &&
+      !store.zenMode
         ? calculateCoinReward(stars, store.game.movesUsed, store.game.par)
         : 0,
     [
       store.game.status,
       store.dailyLevel?.isPractice,
+      store.zenMode,
       stars,
       store.game.movesUsed,
       store.game.par,
@@ -1174,15 +1591,39 @@ export function GameProvider({
   const isNewBest = useMemo(
     () =>
       store.game.status === 'won' &&
+      !store.zenMode &&
       store.levelBestBeforeWin !== null &&
       store.game.movesUsed < store.levelBestBeforeWin,
-    [store.game.status, store.levelBestBeforeWin, store.game.movesUsed]
+    [
+      store.game.status,
+      store.zenMode,
+      store.levelBestBeforeWin,
+      store.game.movesUsed,
+    ]
   );
 
   const unlockedCardIds = useMemo(
     () => store.unlockedFeedback?.cardIds ?? [],
     [store.unlockedFeedback]
   );
+
+  const canUndoOneMove = store.zenMode && store.zenUndoStack.length > 0;
+
+  const { hintCost, isProDailyHint } = useMemo(() => {
+    void saveTick;
+    if (isFreeEconomyMode || store.hintsUsedThisLevel === 0) {
+      return { hintCost: 0, isProDailyHint: false };
+    }
+    const proLeft = getProDailyHintsRemaining(loadSave(), getUtcDateKey());
+    if (proLeft > 0) {
+      return { hintCost: 0, isProDailyHint: true };
+    }
+    return { hintCost: BOOSTER_PRICES.hintExtra, isProDailyHint: false };
+  }, [saveTick, isFreeEconomyMode, store.hintsUsedThisLevel]);
+
+  const extraRewindCost =
+    isFreeEconomyMode || !store.game.rewindUsed ? 0 : BOOSTER_PRICES.extraRewind;
+  const plusMovesCost = isFreeEconomyMode ? 0 : BOOSTER_PRICES.plusThreeMoves;
 
   const value = useMemo<GameContextValue>(
     () => ({
@@ -1191,6 +1632,17 @@ export function GameProvider({
       presetId: store.presetId,
       questLevel: store.questLevel,
       dailyLevel: store.dailyLevel,
+      zenMode: store.zenMode,
+      tutorialMode,
+      zenSessionCompleted: store.zenSessionCompleted,
+      canUndoOneMove,
+      hintsUsedThisLevel: store.hintsUsedThisLevel,
+      hintCost,
+      isProDailyHint,
+      extraRewindCost,
+      plusMovesCost,
+      plusMovesUsedThisLevel: store.plusMovesUsedThisLevel,
+      lowCoinsPrompt,
       actionLog: store.actionLog,
       solverMeta: store.solverMeta,
       selectedSum,
@@ -1221,7 +1673,12 @@ export function GameProvider({
       drawFromStock,
       parkToFreeCell,
       rewind,
+      undoOneMove,
       requestHint,
+      usePlusThreeMoves,
+      grantRewardedBonusMoves,
+      grantRewardedFreeHint,
+      dismissLowCoinsPrompt,
       dismissHintDeadEnd,
       resetLevel,
       switchToDailyPractice,
@@ -1235,6 +1692,17 @@ export function GameProvider({
       store.presetId,
       store.questLevel,
       store.dailyLevel,
+      store.zenMode,
+      tutorialMode,
+      store.zenSessionCompleted,
+      canUndoOneMove,
+      store.hintsUsedThisLevel,
+      hintCost,
+      isProDailyHint,
+      extraRewindCost,
+      plusMovesCost,
+      store.plusMovesUsedThisLevel,
+      lowCoinsPrompt,
       store.actionLog,
       store.solverMeta,
       selectedSum,
@@ -1264,7 +1732,12 @@ export function GameProvider({
       drawFromStock,
       parkToFreeCell,
       rewind,
+      undoOneMove,
       requestHint,
+      usePlusThreeMoves,
+      grantRewardedBonusMoves,
+      grantRewardedFreeHint,
+      dismissLowCoinsPrompt,
       dismissHintDeadEnd,
       resetLevel,
       switchToDailyPractice,

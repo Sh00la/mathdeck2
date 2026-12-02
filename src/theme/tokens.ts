@@ -1,7 +1,9 @@
 // Design tokens for Mathdeck ("Midnight" & "Daylight" themes)
 // All colours, radii, spacing, and shadows live here as the single source of truth.
 
-export type ThemeId = 'midnight' | 'daylight';
+export type BaseThemeId = 'midnight' | 'daylight';
+export type ProThemeId = 'aurora' | 'ember';
+export type ThemeId = BaseThemeId | ProThemeId;
 export type ThemePreference = ThemeId | 'auto';
 
 const SHARED_RADII = {
@@ -163,6 +165,100 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     },
     motion: SHARED_MOTION,
   },
+  aurora: {
+    colors: {
+      bgTop: '#082032',
+      bgBottom: '#133B4D',
+      surface: '#17485E',
+      surfaceRaised: '#1F5A73',
+      targetSurface: 'rgba(6, 22, 34, 0.78)',
+      lockBadgeBg: 'rgba(6, 22, 34, 0.88)',
+      text: '#F0FBFF',
+      textMuted: '#99C7D8',
+      coral: '#FF7B54',
+      mint: '#3FE3A7',
+      gold: '#FFD452',
+      goldGlow: 'rgba(255, 212, 82, 0.52)',
+      violet: '#8B7BFF',
+      danger: '#FF5E7E',
+      cardFace: '#FFFDF7',
+      cardOuterBorder: 'rgba(8, 32, 50, 0.24)',
+      cardInnerBorder: 'rgba(8, 32, 50, 0.14)',
+      inkOnAccent: '#082032',
+      inkOnViolet: '#FFFFFF',
+      backdrop: 'rgba(5, 18, 28, 0.74)',
+      hairline: 'rgba(240, 251, 255, 0.14)',
+      hairlineStrong: 'rgba(240, 251, 255, 0.26)',
+      ambientGlowA: 'rgba(63, 227, 167, 0.16)',
+      ambientGlowB: 'rgba(139, 123, 255, 0.12)',
+      cardDimOverlay: 'rgba(8, 32, 50, 0.24)',
+      slotFill: 'rgba(8, 32, 50, 0.30)',
+      slotDashedBorder: 'rgba(153, 199, 216, 0.44)',
+    },
+    radii: SHARED_RADII,
+    spacing: SHARED_SPACING,
+    shadows: {
+      card: '0 6px 14px rgba(0, 0, 0, 0.28)',
+      cardExposed:
+        '0 0 0 2px rgba(240, 251, 255, 0.78), 0 0 14px rgba(63, 227, 167, 0.42), 0 6px 14px rgba(0, 0, 0, 0.28)',
+      buttonPrimary:
+        '0 5px 0 rgba(0, 0, 0, 0.30), 0 10px 22px rgba(0, 0, 0, 0.26)',
+      buttonPrimaryPressed:
+        '0 2px 0 rgba(0, 0, 0, 0.30), 0 4px 10px rgba(0, 0, 0, 0.22)',
+      panel: '0 16px 36px rgba(0, 0, 0, 0.36)',
+      logoText: '0 4px 14px rgba(8, 32, 50, 0.65)',
+      winTitle:
+        '0 0 24px rgba(255, 212, 82, 0.44), 0 2px 10px rgba(8, 32, 50, 0.65)',
+    },
+    motion: SHARED_MOTION,
+  },
+  ember: {
+    colors: {
+      bgTop: '#24142C',
+      bgBottom: '#421C36',
+      surface: '#4F2341',
+      surfaceRaised: '#632D52',
+      targetSurface: 'rgba(22, 10, 28, 0.76)',
+      lockBadgeBg: 'rgba(22, 10, 28, 0.88)',
+      text: '#FFF5F7',
+      textMuted: '#D6B0C6',
+      coral: '#FF785A',
+      mint: '#42DDA0',
+      gold: '#FFD154',
+      goldGlow: 'rgba(255, 209, 84, 0.55)',
+      violet: '#9A82FF',
+      danger: '#FF5C7A',
+      cardFace: '#FFFDF7',
+      cardOuterBorder: 'rgba(36, 20, 44, 0.24)',
+      cardInnerBorder: 'rgba(36, 20, 44, 0.14)',
+      inkOnAccent: '#24142C',
+      inkOnViolet: '#FFFFFF',
+      backdrop: 'rgba(18, 8, 24, 0.74)',
+      hairline: 'rgba(255, 245, 247, 0.14)',
+      hairlineStrong: 'rgba(255, 245, 247, 0.26)',
+      ambientGlowA: 'rgba(255, 120, 90, 0.16)',
+      ambientGlowB: 'rgba(255, 209, 84, 0.10)',
+      cardDimOverlay: 'rgba(36, 20, 44, 0.24)',
+      slotFill: 'rgba(36, 20, 44, 0.30)',
+      slotDashedBorder: 'rgba(214, 176, 198, 0.44)',
+    },
+    radii: SHARED_RADII,
+    spacing: SHARED_SPACING,
+    shadows: {
+      card: '0 6px 14px rgba(0, 0, 0, 0.30)',
+      cardExposed:
+        '0 0 0 2px rgba(255, 245, 247, 0.78), 0 0 14px rgba(255, 120, 90, 0.42), 0 6px 14px rgba(0, 0, 0, 0.30)',
+      buttonPrimary:
+        '0 5px 0 rgba(0, 0, 0, 0.30), 0 10px 22px rgba(0, 0, 0, 0.26)',
+      buttonPrimaryPressed:
+        '0 2px 0 rgba(0, 0, 0, 0.30), 0 4px 10px rgba(0, 0, 0, 0.22)',
+      panel: '0 16px 36px rgba(0, 0, 0, 0.38)',
+      logoText: '0 4px 14px rgba(36, 20, 44, 0.65)',
+      winTitle:
+        '0 0 24px rgba(255, 209, 84, 0.44), 0 2px 10px rgba(36, 20, 44, 0.65)',
+    },
+    motion: SHARED_MOTION,
+  },
 };
 
 export const tokens = THEMES.midnight;
@@ -217,9 +313,15 @@ function toCssVarMap(themeTokens: ThemeTokens): Record<string, string> {
   };
 }
 
-export function resolveTheme(preference: ThemePreference): ThemeId {
+export function resolveTheme(
+  preference: ThemePreference,
+  proUnlocked = true
+): ThemeId {
   if (preference === 'midnight' || preference === 'daylight') {
     return preference;
+  }
+  if (preference === 'aurora' || preference === 'ember') {
+    return proUnlocked ? preference : 'midnight';
   }
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     return window.matchMedia('(prefers-color-scheme: light)').matches

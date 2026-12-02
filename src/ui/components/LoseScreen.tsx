@@ -1,13 +1,20 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { Lightbulb, Tv, Zap } from 'lucide-react';
 import { playSfx } from '../../audio';
+import { BOOSTER_PRICES } from '../../config/economy';
 import { Button } from './Button';
+import { CoinIcon } from './CoinIcon';
 import { Panel } from './Panel';
 
 export interface LoseScreenProps {
   open: boolean;
   cardsRemaining: number;
   canRewind: boolean;
+  canUsePlusThreeMoves?: boolean;
+  onUsePlusThreeMoves?: () => void;
+  onWatchForPlusMoves?: () => Promise<void> | void;
+  onWatchForFreeHint?: () => Promise<void> | void;
   onRetry: () => void;
   onRewind: () => void;
   onHome: () => void;
@@ -17,12 +24,17 @@ export function LoseScreen({
   open,
   cardsRemaining,
   canRewind,
+  canUsePlusThreeMoves = false,
+  onUsePlusThreeMoves,
+  onWatchForPlusMoves,
+  onWatchForFreeHint,
   onRetry,
   onRewind,
   onHome,
 }: LoseScreenProps) {
   const prefersReducedMotion = useReducedMotion();
   const wasOpenRef = useRef(false);
+  const [busyAd, setBusyAd] = useState<'moves' | 'hint' | null>(null);
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
@@ -30,6 +42,26 @@ export function LoseScreen({
     }
     wasOpenRef.current = open;
   }, [open]);
+
+  const handleWatchMoves = async () => {
+    if (!onWatchForPlusMoves || busyAd) return;
+    setBusyAd('moves');
+    try {
+      await onWatchForPlusMoves();
+    } finally {
+      setBusyAd(null);
+    }
+  };
+
+  const handleWatchHint = async () => {
+    if (!onWatchForFreeHint || busyAd) return;
+    setBusyAd('hint');
+    try {
+      await onWatchForFreeHint();
+    } finally {
+      setBusyAd(null);
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -94,9 +126,50 @@ export function LoseScreen({
                 </Panel>
 
                 <div className="flex w-full flex-col gap-[var(--md-space-2)] pt-[var(--md-space-1)]">
+                  {onWatchForPlusMoves && (
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      disabled={busyAd !== null}
+                      onClick={handleWatchMoves}
+                      className="w-full"
+                    >
+                      <Tv className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      Watch for +3 moves
+                    </Button>
+                  )}
+                  {onWatchForFreeHint && (
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      disabled={busyAd !== null}
+                      onClick={handleWatchHint}
+                      className="w-full"
+                    >
+                      <Lightbulb className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      Watch for a free hint
+                    </Button>
+                  )}
+                  {canUsePlusThreeMoves && onUsePlusThreeMoves && (
+                    <Button
+                      variant="surface"
+                      size="md"
+                      disabled={busyAd !== null}
+                      onClick={onUsePlusThreeMoves}
+                      className="w-full tabular-nums"
+                    >
+                      <Zap className="h-4 w-4 shrink-0 text-[var(--md-mint)]" aria-hidden="true" />
+                      <span>+3 Moves</span>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--md-gold)]">
+                        <CoinIcon className="h-3.5 w-3.5" />
+                        {BOOSTER_PRICES.plusThreeMoves}
+                      </span>
+                    </Button>
+                  )}
                   <Button
                     variant="primary"
                     size="md"
+                    disabled={busyAd !== null}
                     onClick={onRetry}
                     className="w-full"
                   >
@@ -107,6 +180,7 @@ export function LoseScreen({
                       variant="secondary"
                       size="md"
                       soundOnClick={false}
+                      disabled={busyAd !== null}
                       onClick={onRewind}
                       className="w-full"
                     >
@@ -116,6 +190,7 @@ export function LoseScreen({
                   <Button
                     variant="surface"
                     size="md"
+                    disabled={busyAd !== null}
                     onClick={onHome}
                     className="w-full"
                   >
@@ -130,3 +205,4 @@ export function LoseScreen({
     </AnimatePresence>
   );
 }
+

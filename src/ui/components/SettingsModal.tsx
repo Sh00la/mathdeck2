@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import {
+  Lock,
   Music,
   Palette,
   RotateCcw,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Volume2,
@@ -13,6 +15,7 @@ import { resetProgress } from '../../state/save';
 import { useSettings } from '../../state/settingsStore';
 import type { ThemePreference } from '../../theme';
 import { Button } from './Button';
+import { FairPlayModal } from './FairPlayModal';
 import { Modal } from './Modal';
 import { Panel } from './Panel';
 
@@ -22,9 +25,15 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'auto', label: 'Auto' },
 ];
 
+const PRO_THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
+  { value: 'aurora', label: 'Aurora' },
+  { value: 'ember', label: 'Ember' },
+];
+
 export interface SettingsPanelContentProps {
   onBack?: () => void;
   onRequestReset?: () => void;
+  onOpenShop?: () => void;
 }
 
 interface ToggleRowProps {
@@ -112,9 +121,11 @@ export function ResetProgressConfirmContent({
 export function SettingsPanelContent({
   onBack,
   onRequestReset,
+  onOpenShop,
 }: SettingsPanelContentProps) {
-  const { settings, updateSettings } = useSettings();
+  const { settings, proUnlocked, updateSettings } = useSettings();
   const [inlineConfirmOpen, setInlineConfirmOpen] = useState(false);
+  const [fairPlayOpen, setFairPlayOpen] = useState(false);
 
   if (inlineConfirmOpen) {
     return (
@@ -162,6 +173,46 @@ export function SettingsPanelContent({
                 }`}
               >
                 {option.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-2 gap-[var(--md-space-1)] rounded-[var(--md-radius-md)] border border-[var(--md-hairline)] bg-[var(--md-surface)] p-[var(--md-space-1)]">
+          {PRO_THEME_OPTIONS.map((option) => {
+            const active = proUnlocked && settings.theme === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-label={
+                  proUnlocked
+                    ? `${option.label} Pro theme`
+                    : `${option.label} theme (Pro)`
+                }
+                onClick={() => {
+                  playSfx('tap');
+                  if (proUnlocked) {
+                    updateSettings({ theme: option.value });
+                  } else if (onOpenShop) {
+                    onOpenShop();
+                  }
+                }}
+                className={`flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--md-radius-sm)] px-[var(--md-space-2)] font-display text-xs font-bold transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] ${
+                  active
+                    ? 'bg-[var(--md-violet)] text-[var(--md-ink-on-violet)] shadow-[var(--md-shadow-card)]'
+                    : 'text-[var(--md-text-muted)] hover:text-[var(--md-text)]'
+                }`}
+              >
+                {!proUnlocked && (
+                  <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+                <span>{option.label}</span>
+                {!proUnlocked && (
+                  <span className="text-[10px] uppercase text-[var(--md-gold)]">
+                    Pro
+                  </span>
+                )}
               </button>
             );
           })}
@@ -304,9 +355,23 @@ export function SettingsPanelContent({
         )}
       </div>
 
-      <p className="text-center text-xs leading-relaxed text-[var(--md-text-muted)]">
-        Fair-Play Pledge: No ads during a level, and every puzzle is solvable without boosters.
-      </p>
+      <Button
+        variant="surface"
+        size="sm"
+        onClick={() => setFairPlayOpen(true)}
+        className="w-full"
+      >
+        <ShieldCheck
+          className="h-4 w-4 text-[var(--md-mint)]"
+          aria-hidden="true"
+        />
+        Fair-Play Pledge
+      </Button>
+
+      <FairPlayModal
+        open={fairPlayOpen}
+        onClose={() => setFairPlayOpen(false)}
+      />
     </div>
   );
 }
@@ -314,9 +379,14 @@ export function SettingsPanelContent({
 export interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenShop?: () => void;
 }
 
-export function SettingsModal({ open, onClose }: SettingsModalProps) {
+export function SettingsModal({
+  open,
+  onClose,
+  onOpenShop,
+}: SettingsModalProps) {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   return (
@@ -328,6 +398,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       >
         <SettingsPanelContent
           onRequestReset={() => setConfirmResetOpen(true)}
+          onOpenShop={
+            onOpenShop
+              ? () => {
+                  onClose();
+                  onOpenShop();
+                }
+              : undefined
+          }
         />
       </Modal>
       <Modal

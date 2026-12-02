@@ -38,6 +38,7 @@ import {
   useGame,
   type DailyLevelRef,
   type QuestLevelRef,
+  type ZenTargetRef,
 } from '../../state/gameStore';
 import {
   loadSave,
@@ -46,10 +47,13 @@ import {
 } from '../../state/save';
 import { useSettings } from '../../state/settingsStore';
 import { getWorldForPreset, type WorldId } from '../../theme';
+import { REWARDED_AD_CONFIG } from '../../config/economy';
+import { getAdsService } from '../../services/ads';
 import {
   Button,
   Card,
   CoachMarkModal,
+  CoinIcon,
   DailyResultScreen,
   IconButton,
   LoseScreen,
@@ -60,15 +64,18 @@ import {
   SettingsPanelContent,
   TargetCard,
   WinScreen,
+  ZenWinPanel,
   type ParticleLayerHandle,
 } from '../components';
 
 export interface GameScreenProps {
   onBack: () => void;
   onHome?: () => void;
+  onOpenShop?: () => void;
   onWorldChange?: (world: WorldId, accentColor?: string) => void;
   questTarget?: QuestLevelRef | null;
   dailyTarget?: DailyLevelRef | null;
+  zenTarget?: ZenTargetRef | null;
 }
 
 const NOOP = () => {};
@@ -120,6 +127,7 @@ function detectBoardMechanics(state: {
 export function GameBoard({
   onBack,
   onHome,
+  onOpenShop,
   onWorldChange,
   onRetryGeneration,
   tutorialMode = false,
@@ -128,6 +136,7 @@ export function GameBoard({
 }: {
   onBack: () => void;
   onHome?: () => void;
+  onOpenShop?: () => void;
   onWorldChange?: (world: WorldId, accentColor?: string) => void;
   onRetryGeneration?: () => void;
   tutorialMode?: boolean;
@@ -140,6 +149,15 @@ export function GameBoard({
     presetId,
     questLevel,
     dailyLevel,
+    zenMode,
+    zenSessionCompleted,
+    canUndoOneMove,
+    hintCost,
+    isProDailyHint,
+    extraRewindCost,
+    plusMovesCost,
+    plusMovesUsedThisLevel,
+    lowCoinsPrompt,
     actionLog,
     solverMeta,
     selectedSum,
@@ -168,7 +186,12 @@ export function GameBoard({
     drawFromStock,
     parkToFreeCell,
     rewind,
+    undoOneMove,
     requestHint,
+    usePlusThreeMoves,
+    grantRewardedBonusMoves,
+    grantRewardedFreeHint,
+    dismissLowCoinsPrompt,
     dismissHintDeadEnd,
     resetLevel,
     switchToDailyPractice,
@@ -483,7 +506,15 @@ export function GameBoard({
   const rejectedCardIds = new Set(rejection?.cardIds ?? []);
   const unlockedCardIdSet = new Set(unlockedCardIds);
   const newlyExposedIdSet = new Set(newlyExposedIds);
-  const canRewind = !state.rewindUsed && state.history.length > 0;
+  const canFreeRewind = !state.rewindUsed && state.history.length > 0;
+  const canRewindAny =
+    state.history.length > 0 &&
+    (state.status === 'playing' || state.status === 'lost');
+  const canUsePlusMoves =
+    !zenMode &&
+    !tutorialMode &&
+    !plusMovesUsedThisLevel &&
+    state.status !== 'won';
   const isHintOnlyDeadEnd = !deadEnd && hintDeadEndNotice;
 
   const wildLabel = selectedWildCount > 1 ? `${selectedWildCount}×?` : '?';
@@ -535,9 +566,11 @@ export function GameBoard({
     onBack,
   ]);
 
-  const headerTitle = dailyLevel
-    ? `Daily #${getPuzzleNumber(dailyLevel.dateKey)}`
-    : `Level ${state.levelNumber}`;
+  const headerTitle = zenMode
+    ? `Zen · #${state.levelNumber}`
+    : dailyLevel
+      ? `Daily #${getPuzzleNumber(dailyLevel.dateKey)}`
+      : `Level ${state.levelNumber}`;
 
   return (
     <div className="flex min-h-dvh w-full flex-col justify-between gap-[var(--md-space-3)] px-[var(--md-space-3)] py-[var(--md-space-4)] min-[375px]:gap-[var(--md-space-4)] min-[375px]:px-[var(--md-space-4)] min-[375px]:py-[var(--md-space-6)]">
@@ -558,26 +591,37 @@ export function GameBoard({
           </button>
         </div>
 
-        <div className="relative flex flex-col items-center text-center">
-          <MovesCounter
-            movesLeft={state.movesLeft}
-            dealNonce={dealNonce}
-            isPlaying={state.status === 'playing'}
-          />
-          <span className="mt-[2px] text-[11px] leading-none font-semibold tabular-nums text-[var(--md-text-muted)]">
-            {dailyLevel?.isPractice ? `Par ${state.par} · Practice` : `Par ${state.par}`}
-          </span>
-          {showMomentumBonus && (
-            <div
-              key={momentumNoticeNonce}
-              role="status"
-              aria-live="polite"
-              className="md-momentum-badge pointer-events-none absolute top-0 left-full z-30 ml-[var(--md-space-2)] rounded-[var(--md-radius-pill)] bg-[var(--md-mint)] px-[var(--md-space-2)] py-[2px] font-display text-[11px] leading-tight font-bold whitespace-nowrap text-[var(--md-ink-on-accent)] shadow-[0_0_16px_var(--md-mint)]"
-            >
-              +1 MOVE
-            </div>
-          )}
-        </div>
+        {zenMode ? (
+          <div className="flex flex-col items-center text-center">
+            <span className="font-display text-xl leading-none font-bold tabular-nums text-[var(--md-mint)]">
+              {zenSessionCompleted}
+            </span>
+            <span className="mt-[2px] text-[10px] leading-tight font-semibold text-[var(--md-text-muted)]">
+              Levels completed this session
+            </span>
+          </div>
+        ) : (
+          <div className="relative flex flex-col items-center text-center">
+            <MovesCounter
+              movesLeft={state.movesLeft}
+              dealNonce={dealNonce}
+              isPlaying={state.status === 'playing'}
+            />
+            <span className="mt-[2px] text-[11px] leading-none font-semibold tabular-nums text-[var(--md-text-muted)]">
+              {dailyLevel?.isPractice ? `Par ${state.par} · Practice` : `Par ${state.par}`}
+            </span>
+            {showMomentumBonus && (
+              <div
+                key={momentumNoticeNonce}
+                role="status"
+                aria-live="polite"
+                className="md-momentum-badge pointer-events-none absolute top-0 left-full z-30 ml-[var(--md-space-2)] rounded-[var(--md-radius-pill)] bg-[var(--md-mint)] px-[var(--md-space-2)] py-[2px] font-display text-[11px] leading-tight font-bold whitespace-nowrap text-[var(--md-ink-on-accent)] shadow-[0_0_16px_var(--md-mint)]"
+              >
+                +1 MOVE
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="flex justify-end">
           {!tutorialMode && (
@@ -955,11 +999,19 @@ export function GameBoard({
           })}
         </div>
 
-        {/* Right: Hint, Rewind, Boosters */}
+        {/* Right: Hint, Rewind, +3 Moves Booster */}
         <div className="flex shrink-0 items-center gap-[2px] min-[360px]:gap-[var(--md-space-1)]">
-          <div ref={hintBtnElRef} className="shrink-0">
+          <div ref={hintBtnElRef} className="relative shrink-0">
             <IconButton
-              aria-label="Hint"
+              aria-label={
+                zenMode || tutorialMode
+                  ? 'Hint (Free)'
+                  : hintCost === 0
+                    ? isProDailyHint
+                      ? 'Hint (Free with Pro)'
+                      : 'Hint (Free)'
+                    : `Hint (${hintCost} coins)`
+              }
               soundOnClick={false}
               disabled={state.status !== 'playing'}
               onClick={requestHint}
@@ -971,39 +1023,99 @@ export function GameBoard({
             >
               <Lightbulb className="h-5 w-5" />
             </IconButton>
+            {!zenMode && !tutorialMode && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-[4px] border border-[var(--md-hairline-strong)] bg-[var(--md-surface)] px-1 py-[1px] font-display text-[9px] leading-none font-bold tabular-nums text-[var(--md-gold)] shadow-xs"
+              >
+                {hintCost === 0 ? (isProDailyHint ? 'Pro' : 'Free') : hintCost}
+              </span>
+            )}
           </div>
-          <div ref={rewindBtnElRef} className="shrink-0">
+          <div ref={rewindBtnElRef} className="relative shrink-0">
+            {zenMode ? (
+              <IconButton
+                aria-label={
+                  canUndoOneMove
+                    ? 'Undo last move (unlimited in Zen)'
+                    : 'Nothing to undo'
+                }
+                soundOnClick={false}
+                disabled={!canUndoOneMove}
+                onClick={undoOneMove}
+                className={
+                  canUndoOneMove
+                    ? 'text-[var(--md-text)]'
+                    : 'text-[var(--md-text-muted)] opacity-60'
+                }
+              >
+                <RotateCcw className="h-5 w-5" />
+              </IconButton>
+            ) : (
+              <>
+                <IconButton
+                  aria-label={
+                    !canRewindAny
+                      ? 'Rewind unavailable'
+                      : state.rewindUsed
+                        ? `Extra Rewind (${extraRewindCost} coins)`
+                        : 'Rewind last 5 moves (Free)'
+                  }
+                  soundOnClick={false}
+                  disabled={!canRewindAny}
+                  onClick={rewind}
+                  className={
+                    canRewindAny
+                      ? 'text-[var(--md-text)]'
+                      : 'text-[var(--md-text-muted)] opacity-60'
+                  }
+                >
+                  <RotateCcw className="h-5 w-5" />
+                </IconButton>
+                {!tutorialMode && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-[4px] border border-[var(--md-hairline-strong)] bg-[var(--md-surface)] px-1 py-[1px] font-display text-[9px] leading-none font-bold tabular-nums text-[var(--md-text)] shadow-xs"
+                  >
+                    {extraRewindCost === 0 ? 'Free' : extraRewindCost}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <div className="relative shrink-0">
             <IconButton
               aria-label={
-                canRewind
-                  ? 'Rewind last 5 moves (free once per level)'
-                  : state.rewindUsed
-                    ? 'Rewind locked (already used)'
-                    : 'Rewind unavailable'
+                zenMode || tutorialMode
+                  ? '+3 Moves unavailable in this mode'
+                  : plusMovesUsedThisLevel
+                    ? '+3 Moves (used this level)'
+                    : `+3 Moves (${plusMovesCost} coins)`
               }
               soundOnClick={false}
-              disabled={!canRewind}
-              onClick={rewind}
+              disabled={!canUsePlusMoves}
+              onClick={usePlusThreeMoves}
               className={
-                canRewind
-                  ? 'text-[var(--md-text)]'
+                canUsePlusMoves
+                  ? 'text-[var(--md-mint)]'
                   : 'text-[var(--md-text-muted)] opacity-60'
               }
             >
-              {state.rewindUsed ? (
+              {zenMode || tutorialMode ? (
                 <Lock className="h-5 w-5" />
               ) : (
-                <RotateCcw className="h-5 w-5" />
+                <Zap className="h-5 w-5" />
               )}
             </IconButton>
+            {!zenMode && !tutorialMode && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-[4px] border border-[var(--md-hairline-strong)] bg-[var(--md-surface)] px-1 py-[1px] font-display text-[9px] leading-none font-bold tabular-nums text-[var(--md-mint)] shadow-xs"
+              >
+                {plusMovesUsedThisLevel ? 'Used' : plusMovesCost}
+              </span>
+            )}
           </div>
-          <IconButton
-            aria-label="Boosters (coming soon)"
-            disabled
-            className="text-[var(--md-text-muted)]"
-          >
-            <Zap className="h-5 w-5" />
-          </IconButton>
         </div>
       </footer>
 
@@ -1017,7 +1129,18 @@ export function GameBoard({
         title={pauseView === 'settings' ? 'Settings' : 'Paused'}
       >
         {pauseView === 'settings' ? (
-          <SettingsPanelContent onBack={() => setPauseView('menu')} />
+          <SettingsPanelContent
+            onBack={() => setPauseView('menu')}
+            onOpenShop={
+              onOpenShop
+                ? () => {
+                    setPauseOpen(false);
+                    setPauseView('menu');
+                    onOpenShop();
+                  }
+                : undefined
+            }
+          />
         ) : (
           <div className="flex flex-col gap-[var(--md-space-3)]">
             <Button
@@ -1058,7 +1181,20 @@ export function GameBoard({
                 }}
                 className="w-full"
               >
-                Restart Level
+                {zenMode ? 'Replay Seed' : 'Restart Level'}
+              </Button>
+            )}
+            {zenMode && (
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => {
+                  nextLevel();
+                  setPauseOpen(false);
+                }}
+                className="w-full"
+              >
+                New Board
               </Button>
             )}
             <Button
@@ -1077,10 +1213,11 @@ export function GameBoard({
         )}
       </Modal>
 
-      {/* Dead End Modal (SPEC rule 11) & Hint No-Path Notice */}
+      {/* Dead End Modal (SPEC rule 11) & Hint No-Path Notice (disabled in Zen) */}
       <Modal
         open={
           !tutorialMode &&
+          !zenMode &&
           (deadEnd || hintDeadEndNotice) &&
           state.status === 'playing' &&
           !pauseOpen
@@ -1100,20 +1237,20 @@ export function GameBoard({
               variant="primary"
               size="md"
               soundOnClick={false}
-              disabled={!canRewind}
+              disabled={!canRewindAny}
               onClick={rewind}
               className="w-full"
             >
-              {canRewind
-                ? 'Rewind (Free)'
-                : state.rewindUsed
-                  ? 'Rewind (Used)'
-                  : 'Rewind Unavailable'}
+              {!canRewindAny
+                ? 'Rewind Unavailable'
+                : canFreeRewind
+                  ? 'Rewind (Free)'
+                  : `Extra Rewind (${extraRewindCost} coins)`}
             </Button>
             {isDailyScored ? (
               <>
                 <Button
-                  variant={canRewind ? 'secondary' : 'primary'}
+                  variant={canFreeRewind ? 'secondary' : 'primary'}
                   size="md"
                   onClick={switchToDailyPractice}
                   className="w-full"
@@ -1134,7 +1271,7 @@ export function GameBoard({
               </>
             ) : (
               <Button
-                variant={canRewind ? 'secondary' : 'primary'}
+                variant={canFreeRewind ? 'secondary' : 'primary'}
                 size="md"
                 onClick={resetLevel}
                 className="w-full"
@@ -1163,7 +1300,7 @@ export function GameBoard({
         (() => {
           const dailyResultOpen =
             state.status === 'won' ||
-            (state.status === 'lost' && (!canRewind || dailyLossResultShown)) ||
+            (state.status === 'lost' && (!canFreeRewind || dailyLossResultShown)) ||
             dailyLossResultShown;
           const scoredSnapshot: DailyDayResult = {
             dateKey: dailyLevel.dateKey,
@@ -1194,9 +1331,23 @@ export function GameBoard({
           );
         })()}
 
+      {/* Zen Peaceful! Win Panel */}
+      {!tutorialMode && zenMode && (
+        <ZenWinPanel
+          open={state.status === 'won'}
+          seedUsed={solverMeta.seedUsed}
+          presetLabel={DIFFICULTY_PRESETS[presetId].label}
+          sessionCompleted={zenSessionCompleted}
+          onNext={nextLevel}
+          onReplay={resetLevel}
+          onHome={handleGoHome}
+        />
+      )}
+
       {/* Win Screen (Quest, Free, or Daily Practice) */}
       {!tutorialMode &&
         !isDailyScored &&
+        !zenMode &&
         (() => {
           const canAdvanceQuest =
             !questLevel ||
@@ -1213,6 +1364,24 @@ export function GameBoard({
             : canAdvanceQuest
               ? 'Next Level'
               : 'Back to Quest';
+          const handleWinNext = async () => {
+            if (dailyLevel) {
+              onBack();
+              return;
+            }
+            if (questLevel) {
+              await getAdsService().maybeShowInterstitial({
+                mode: 'quest',
+                questLevelNumber: questLevel.levelNumber,
+                isTransition: true,
+              });
+            }
+            if (canAdvanceQuest) {
+              nextLevel();
+            } else {
+              onBack();
+            }
+          };
           return (
             <WinScreen
               open={state.status === 'won'}
@@ -1226,22 +1395,39 @@ export function GameBoard({
               coinsAwarded={coinsAwarded}
               isNewBest={isNewBest}
               nextLabel={nextLabel}
-              onNextLevel={dailyLevel ? onBack : canAdvanceQuest ? nextLevel : onBack}
+              onNextLevel={handleWinNext}
               onReplay={resetLevel}
               onHome={handleGoHome}
             />
           );
         })()}
 
-      {/* Lose Screen (SPEC rules 9, 11 & 18) */}
+      {/* Lose Screen (SPEC rules 9, 11 & 18; never shown in Zen) */}
       <LoseScreen
         open={
           !tutorialMode &&
+          !zenMode &&
           state.status === 'lost' &&
-          (!isDailyScored || (canRewind && !dailyLossResultShown))
+          (!isDailyScored || (canFreeRewind && !dailyLossResultShown))
         }
         cardsRemaining={cardsRemaining}
-        canRewind={canRewind}
+        canRewind={canFreeRewind}
+        canUsePlusThreeMoves={canUsePlusMoves}
+        onUsePlusThreeMoves={usePlusThreeMoves}
+        onWatchForPlusMoves={async () => {
+          const res = await getAdsService().showRewarded(
+            'out_of_moves_plus_moves'
+          );
+          if (res.rewarded) {
+            grantRewardedBonusMoves(REWARDED_AD_CONFIG.outOfMovesBonusMoves);
+          }
+        }}
+        onWatchForFreeHint={async () => {
+          const res = await getAdsService().showRewarded('out_of_moves_hint');
+          if (res.rewarded) {
+            grantRewardedFreeHint();
+          }
+        }}
         onRetry={() => {
           if (isDailyScored) {
             setDailyLossResultShown(false);
@@ -1260,6 +1446,56 @@ export function GameBoard({
           }
         }}
       />
+
+      {/* Gentle Low-Coins Prompt with Get Coins shortcut to Shop */}
+      <Modal
+        open={lowCoinsPrompt !== null}
+        onClose={dismissLowCoinsPrompt}
+        title="Need more coins"
+      >
+        {lowCoinsPrompt && (
+          <div className="flex flex-col gap-[var(--md-space-4)]">
+            <div className="flex items-center justify-between rounded-[var(--md-radius-md)] border border-[var(--md-hairline)] bg-[var(--md-surface-raised)] px-[var(--md-space-4)] py-[var(--md-space-3)]">
+              <span className="text-sm font-semibold text-[var(--md-text-muted)]">
+                {lowCoinsPrompt.reason} cost
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-display text-base font-bold tabular-nums text-[var(--md-gold)]">
+                <CoinIcon className="h-4 w-4" />
+                {lowCoinsPrompt.needed}
+              </span>
+            </div>
+            <p className="text-sm leading-relaxed text-[var(--md-text-muted)]">
+              You don&apos;t have enough coins for {lowCoinsPrompt.reason} right
+              now. Visit the Shop for free daily coin clips or coin packs — or
+              keep playing without boosters!
+            </p>
+            <div className="flex flex-col gap-[var(--md-space-2)]">
+              {onOpenShop && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => {
+                    dismissLowCoinsPrompt();
+                    onOpenShop();
+                  }}
+                  className="w-full"
+                >
+                  <CoinIcon className="h-4 w-4" />
+                  Get coins
+                </Button>
+              )}
+              <Button
+                variant="surface"
+                size="md"
+                onClick={dismissLowCoinsPrompt}
+                className="w-full"
+              >
+                Keep playing
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* One-time Quest Mechanic Coach-Mark */}
       <CoachMarkModal
@@ -1366,16 +1602,20 @@ class LevelGenerationErrorBoundary extends Component<
 export function GameScreen({
   onBack,
   onHome,
+  onOpenShop,
   onWorldChange,
   questTarget,
   dailyTarget,
+  zenTarget,
 }: GameScreenProps) {
   const [attemptKey, setAttemptKey] = useState(0);
-  const providerKey = dailyTarget
-    ? `daily-${dailyTarget.dateKey}-${dailyTarget.isPractice ? 'p' : 's'}-${attemptKey}`
-    : questTarget
-      ? `${questTarget.worldIndex}-${questTarget.levelNumber}-${attemptKey}`
-      : `free-${attemptKey}`;
+  const providerKey = zenTarget
+    ? `zen-${zenTarget.initialSeed ?? 'auto'}-${attemptKey}`
+    : dailyTarget
+      ? `daily-${dailyTarget.dateKey}-${dailyTarget.isPractice ? 'p' : 's'}-${attemptKey}`
+      : questTarget
+        ? `${questTarget.worldIndex}-${questTarget.levelNumber}-${attemptKey}`
+        : `free-${attemptKey}`;
 
   return (
     <LevelGenerationErrorBoundary
@@ -1386,10 +1626,12 @@ export function GameScreen({
         key={providerKey}
         questTarget={questTarget}
         dailyTarget={dailyTarget}
+        zenTarget={zenTarget}
       >
         <GameBoard
           onBack={onBack}
           onHome={onHome}
+          onOpenShop={onOpenShop}
           onWorldChange={onWorldChange}
           onRetryGeneration={() => setAttemptKey((k) => k + 1)}
         />

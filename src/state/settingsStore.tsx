@@ -17,6 +17,7 @@ import {
 import { setHapticsEnabled } from '../ui/haptics';
 import {
   DEFAULT_SETTINGS,
+  SAVE_CHANGED_EVENT,
   loadSave,
   updateSavedSettings,
   type GameSettings,
@@ -25,18 +26,21 @@ import {
 interface SettingsContextValue {
   settings: GameSettings;
   resolvedTheme: ThemeId;
+  proUnlocked: boolean;
   updateSettings: (patch: Partial<GameSettings>) => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue>({
   settings: DEFAULT_SETTINGS,
   resolvedTheme: 'midnight',
+  proUnlocked: false,
   updateSettings: () => {},
 });
 
 function applySettingsSideEffects(
   settings: GameSettings,
-  syncAudio: boolean
+  syncAudio: boolean,
+  proUnlocked: boolean
 ): ThemeId {
   if (syncAudio) {
     setVolumes({
@@ -52,7 +56,7 @@ function applySettingsSideEffects(
       settings.reduceMotion
     );
   }
-  const resolved = resolveTheme(settings.theme);
+  const resolved = resolveTheme(settings.theme, proUnlocked);
   applyThemeTokens(resolved);
   return resolved;
 }
@@ -67,13 +71,29 @@ export function SettingsProvider({
   const [settings, setSettings] = useState<GameSettings>(
     () => loadSave().settings
   );
-  const [resolvedTheme, setResolvedTheme] = useState<ThemeId>(() =>
-    resolveTheme(loadSave().settings.theme)
+  const [proUnlocked, setProUnlocked] = useState<boolean>(
+    () => loadSave().economy.proUnlocked
   );
+  const [resolvedTheme, setResolvedTheme] = useState<ThemeId>(() => {
+    const initial = loadSave();
+    return resolveTheme(initial.settings.theme, initial.economy.proUnlocked);
+  });
 
   useEffect(() => {
-    setResolvedTheme(applySettingsSideEffects(settings, syncAudio));
-  }, [settings, syncAudio]);
+    const syncFromSave = () => {
+      const saved = loadSave();
+      setProUnlocked(saved.economy.proUnlocked);
+      setSettings(saved.settings);
+    };
+    window.addEventListener(SAVE_CHANGED_EVENT, syncFromSave);
+    return () => {
+      window.removeEventListener(SAVE_CHANGED_EVENT, syncFromSave);
+    };
+  }, []);
+
+  useEffect(() => {
+    setResolvedTheme(applySettingsSideEffects(settings, syncAudio, proUnlocked));
+  }, [settings, syncAudio, proUnlocked]);
 
   // Listen for OS color-scheme changes when Theme is set to "auto"
   useEffect(() => {
@@ -87,7 +107,7 @@ export function SettingsProvider({
 
     const media = window.matchMedia('(prefers-color-scheme: light)');
     const handleChange = () => {
-      const nextResolved = resolveTheme('auto');
+      const nextResolved = resolveTheme('auto', proUnlocked);
       applyThemeTokens(nextResolved);
       setResolvedTheme(nextResolved);
     };
@@ -98,12 +118,14 @@ export function SettingsProvider({
     }
     media.addListener(handleChange);
     return () => media.removeListener(handleChange);
-  }, [settings.theme]);
+  }, [settings.theme, proUnlocked]);
 
   const updateSettings = useCallback(
     (patch: Partial<GameSettings>) => {
       const next = updateSavedSettings(patch);
-      const nextResolved = applySettingsSideEffects(next, syncAudio);
+      const nextPro = loadSave().economy.proUnlocked;
+      const nextResolved = applySettingsSideEffects(next, syncAudio, nextPro);
+      setProUnlocked(nextPro);
       setResolvedTheme(nextResolved);
       setSettings(next);
     },
@@ -111,8 +133,8 @@ export function SettingsProvider({
   );
 
   const value = useMemo(
-    () => ({ settings, resolvedTheme, updateSettings }),
-    [settings, resolvedTheme, updateSettings]
+    () => ({ settings, resolvedTheme, proUnlocked, updateSettings }),
+    [settings, resolvedTheme, proUnlocked, updateSettings]
   );
 
   return (

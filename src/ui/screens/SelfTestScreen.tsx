@@ -45,32 +45,62 @@ import {
 import {
   TUTORIAL_LESSONS,
 } from '../../game/tutorial';
+import {
+  PAIR_RUSH_GRID_SIZE,
+  createPairRushState,
+  findValidPairIndices,
+  hasValidPair,
+  selectPairRushTile,
+} from '../../game/pairrush';
+import {
+  BOOSTER_PRICES,
+  IS_DEMO,
+  REWARDED_AD_CONFIG,
+} from '../../config/economy';
+import { evaluateInterstitialEligibility } from '../../services/ads';
+import { createRng } from '../../game/rng';
 import type { GameState } from '../../game/types';
 import { GameProvider, useGame } from '../../state/gameStore';
 import {
   SAVE_KEY,
+  applyShopProductPurchase,
   calculateCoinReward,
+  getProDailyHintsRemaining,
+  getShopRewardedRemainingToday,
+  grantCoins,
   loadSave,
   markCoachMarkSeen,
   markLessonCompleted,
   markTutorialCompleted,
   migrate,
+  purchaseStreakFreeze,
   recordDailyResult,
+  recordInterstitialShown,
   recordLevelWin,
+  recordPairRushScore,
   recordQuestLevelWin,
+  recordShopRewardedWatch,
+  recordZenLevelCompleted,
+  recordZenLevelPlayed,
   resetProgress,
+  spendCoins,
 } from '../../state/save';
 import { SettingsProvider } from '../../state/settingsStore';
 import {
   CoachMarkModal,
   DailyResultScreen,
+  FairPlayModal,
   LoseScreen,
   TutorialOverlay,
   WinScreen,
+  ZenWinPanel,
 } from '../components';
 import { DailyScreen } from './DailyScreen';
 import { GameBoard } from './GameScreen';
+import { HomeScreen } from './HomeScreen';
 import { LearnScreen } from './LearnScreen';
+import { PairRushScreen } from './PairRushScreen';
+import { ShopScreen } from './ShopScreen';
 
 interface TestCaseResult {
   name: string;
@@ -930,6 +960,343 @@ function runSelfTests(): TestCaseResult[] {
     `month=${monthRollOk}, repeat=${sameDayRepeatOk}, miss=${missedResetOk}, freeze=${freezeOk}, share=${shareOk}, save=${dailySaveOk}`
   );
 
+  // 34. Pair Rush: valid pair ALWAYS exists after init, every refill, and every target rotation; scoring & +2s on 5th chain
+  let pairRushInvariantOk = true;
+  let totalSimulatedClears = 0;
+  let targetRotationsSeen = 0;
+  let timeBonusesSeen = 0;
+
+  for (let seed = 1; seed <= 5; seed++) {
+    const rng = createRng(seed * 997);
+    let pr = createPairRushState(seed * 997);
+    if (pr.tiles.length !== PAIR_RUSH_GRID_SIZE || !hasValidPair(pr.tiles, pr.target)) {
+      pairRushInvariantOk = false;
+    }
+
+    for (let step = 0; step < 30; step++) {
+      const pair = findValidPairIndices(pr.tiles, pr.target);
+      if (!pair) {
+        pairRushInvariantOk = false;
+        break;
+      }
+      const r1 = selectPairRushTile(pr, pair[0], rng);
+      const r2 = selectPairRushTile(r1.state, pair[1], rng);
+      pr = r2.state;
+      totalSimulatedClears++;
+      if (r2.targetChanged) targetRotationsSeen++;
+      if (r2.timeBonusMs === 2000) timeBonusesSeen++;
+
+      if (
+        r2.outcome !== 'matched' ||
+        pr.tiles.length !== PAIR_RUSH_GRID_SIZE ||
+        !hasValidPair(pr.tiles, pr.target)
+      ) {
+        pairRushInvariantOk = false;
+        break;
+      }
+    }
+  }
+
+  // Exact chain & mismatch score check
+  const chainRng = createRng(12345);
+  let cs = createPairRushState(12345);
+  const scoredPoints: number[] = [];
+  const bonuses: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const pair = findValidPairIndices(cs.tiles, cs.target)!;
+    const step1 = selectPairRushTile(cs, pair[0], chainRng);
+    const step2 = selectPairRushTile(step1.state, pair[1], chainRng);
+    cs = step2.state;
+    scoredPoints.push(step2.pointsAwarded);
+    bonuses.push(step2.timeBonusMs);
+  }
+  // Find a deliberate mismatch pair
+  let mismatchIdxA = 0;
+  let mismatchIdxB = -1;
+  for (let j = 1; j < cs.tiles.length; j++) {
+    if (cs.tiles[mismatchIdxA].value + cs.tiles[j].value !== cs.target) {
+      mismatchIdxB = j;
+      break;
+    }
+  }
+  const mm1 = selectPairRushTile(cs, mismatchIdxA, chainRng);
+  const mm2 = selectPairRushTile(mm1.state, mismatchIdxB, chainRng);
+
+  const scoringOk =
+    scoredPoints.join(',') === '10,20,30,40,50,50' &&
+    bonuses.join(',') === '0,0,0,0,2000,0' &&
+    cs.score === 200 &&
+    cs.multiplier === 5 &&
+    mm2.outcome === 'mismatch' &&
+    mm2.state.chain === 0 &&
+    mm2.state.multiplier === 1;
+
+  check(
+    'Pair Rush: valid pair invariant holds after every refill & target shift; multiplier 1..5, +2s on 5th chain, reset on mismatch',
+    pairRushInvariantOk &&
+      scoringOk &&
+      totalSimulatedClears === 150 &&
+      targetRotationsSeen > 0 &&
+      timeBonusesSeen > 0,
+    `clears=${totalSimulatedClears}, targetShifts=${targetRotationsSeen}, +2s=${timeBonusesSeen}, scoring=${scoringOk}`
+  );
+
+  // 35. Zen & Pair Rush save persistence + migrate + reset
+  let zenPrSaveOk = false;
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+    const freshMigrated = migrate({});
+    recordZenLevelPlayed(777, 'medium');
+    const afterZenWin = recordZenLevelCompleted(777, 'medium');
+    const prFirst = recordPairRushScore(140);
+    const prLower = recordPairRushScore(90);
+    const prHigher = recordPairRushScore(210);
+    const afterReset = resetProgress();
+    zenPrSaveOk =
+      freshMigrated.zen.totalCompleted === 0 &&
+      freshMigrated.pairRush.bestScore === 0 &&
+      afterZenWin.zen.lastSeed?.seed === 777 &&
+      afterZenWin.zen.lastSeed?.presetId === 'medium' &&
+      afterZenWin.zen.totalCompleted === 1 &&
+      prFirst.isNewBest === true &&
+      prLower.isNewBest === false &&
+      prLower.save.pairRush.bestScore === 140 &&
+      prHigher.isNewBest === true &&
+      prHigher.save.pairRush.bestScore === 210 &&
+      afterReset.zen.totalCompleted === 0 &&
+      afterReset.pairRush.bestScore === 0;
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+  check(
+    'Zen & Pair Rush save persistence: seed history, completed count, personal best, migrate & reset',
+    zenPrSaveOk
+  );
+
+  // 36. Economy: coins never go negative, daily rewarded cap of 5/day, Streak Freeze stack cap of 2
+  let economyCoinAndCapOk = false;
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+
+    grantCoins(10);
+    const failSpend = spendCoins(25, 'hintsPaid');
+    const exactSpend = spendCoins(10, 'hintsPaid');
+    const zeroSpend = spendCoins(1, 'hintsPaid');
+    const coinsNeverNegOk =
+      !failSpend.ok &&
+      failSpend.save.coins === 10 &&
+      exactSpend.ok &&
+      exactSpend.save.coins === 0 &&
+      !zeroSpend.ok &&
+      zeroSpend.save.coins === 0;
+
+    // Daily rewarded cap: 5 watches per day max, resets next UTC date
+    let watchSuccesses = 0;
+    for (let i = 0; i < 6; i++) {
+      if (recordShopRewardedWatch(20261202).ok) {
+        watchSuccesses++;
+      }
+    }
+    const afterCap = loadSave();
+    const nextDayWatch = recordShopRewardedWatch(20261203);
+    const rewardedCapOk =
+      watchSuccesses === REWARDED_AD_CONFIG.shopMaxPerDay &&
+      afterCap.coins === 5 * REWARDED_AD_CONFIG.shopCoinsAmount &&
+      getShopRewardedRemainingToday(afterCap, 20261202) === 0 &&
+      nextDayWatch.ok &&
+      nextDayWatch.remainingToday === REWARDED_AD_CONFIG.shopMaxPerDay - 1;
+
+    // Streak Freeze purchase (100 coins, max stack 2)
+    grantCoins(200);
+    const sf1 = purchaseStreakFreeze();
+    const sf2 = purchaseStreakFreeze();
+    const sf3 = purchaseStreakFreeze();
+    const freezeCapOk =
+      sf1.ok &&
+      sf2.ok &&
+      !sf3.ok &&
+      sf3.reason === 'max_stack' &&
+      sf3.save.daily.streakFreezes === BOOSTER_PRICES.streakFreezeMaxStack &&
+      sf3.save.coins >= 0;
+
+    economyCoinAndCapOk = coinsNeverNegOk && rewardedCapOk && freezeCapOk;
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+  check(
+    'Economy invariants: coins never negative, 5/day rewarded cap, Streak Freeze cap of 2',
+    economyCoinAndCapOk
+  );
+
+  // 37. Interstitial frequency rules & Fair-Play Pledge enforcement
+  let interstitialRulesOk = false;
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+
+    const t0 = 1_700_000_000_000;
+    // Complete 3 Quest levels so levelsCompletedSinceLast === 3
+    recordQuestLevelWin(1, 8, 3, 10, 30);
+    recordQuestLevelWin(1, 9, 3, 10, 30);
+    const threeDone = recordQuestLevelWin(1, 10, 3, 10, 30).save;
+
+    const okAtLvl8 = evaluateInterstitialEligibility(threeDone, {
+      mode: 'quest',
+      questLevelNumber: 8,
+      isTransition: true,
+      isFirstSession: false,
+      nowMs: t0,
+    });
+    const blockedMidLevel = evaluateInterstitialEligibility(threeDone, {
+      mode: 'quest',
+      questLevelNumber: 10,
+      isTransition: false,
+      isFirstSession: false,
+      nowMs: t0,
+    });
+    const blockedLvl7 = evaluateInterstitialEligibility(threeDone, {
+      mode: 'quest',
+      questLevelNumber: 7,
+      isTransition: true,
+      isFirstSession: false,
+      nowMs: t0,
+    });
+    const blockedFirstSession = evaluateInterstitialEligibility(threeDone, {
+      mode: 'quest',
+      questLevelNumber: 10,
+      isTransition: true,
+      isFirstSession: true,
+      nowMs: t0,
+    });
+    const blockedZen = evaluateInterstitialEligibility(threeDone, {
+      mode: 'zen',
+      questLevelNumber: 10,
+      isTransition: true,
+      isFirstSession: false,
+      nowMs: t0,
+    });
+    const blockedDaily = evaluateInterstitialEligibility(threeDone, {
+      mode: 'daily',
+      questLevelNumber: 10,
+      isTransition: true,
+      isFirstSession: false,
+      nowMs: t0,
+    });
+
+    // Record shown at t0 -> resets levelsCompletedSinceLast to 0
+    recordInterstitialShown(t0);
+    // Complete 3 more levels, test 2.5 min (150s) gap
+    recordQuestLevelWin(1, 11, 3, 10, 30);
+    recordQuestLevelWin(1, 12, 3, 10, 30);
+    const nextThreeDone = recordQuestLevelWin(1, 13, 3, 10, 30).save;
+
+    const blockedBefore25m = evaluateInterstitialEligibility(nextThreeDone, {
+      mode: 'quest',
+      questLevelNumber: 13,
+      isTransition: true,
+      isFirstSession: false,
+      nowMs: t0 + 149_000,
+    });
+    const allowedAfter25m = evaluateInterstitialEligibility(nextThreeDone, {
+      mode: 'quest',
+      questLevelNumber: 13,
+      isTransition: true,
+      isFirstSession: false,
+      nowMs: t0 + 150_000,
+    });
+
+    // Starter Pack (7 days remove ads) blocks interstitials during 7d, expires after
+    const starterApplied = applyShopProductPurchase('starter_pack', t0);
+    const blockedByStarter = evaluateInterstitialEligibility(starterApplied.save, {
+      mode: 'quest',
+      questLevelNumber: 13,
+      isTransition: true,
+      isFirstSession: false,
+      nowMs: t0 + 200_000,
+    });
+
+    // Permanent Remove Ads blocks interstitials forever
+    const permanentApplied = applyShopProductPurchase('remove_ads', t0);
+    const blockedByRemoveAds = evaluateInterstitialEligibility(
+      permanentApplied.save,
+      {
+        mode: 'quest',
+        questLevelNumber: 13,
+        isTransition: true,
+        isFirstSession: false,
+        nowMs: t0 + 100 * 24 * 60 * 60 * 1000,
+      }
+    );
+
+    interstitialRulesOk =
+      okAtLvl8.shouldShow === true &&
+      blockedMidLevel.reason === 'not_transition' &&
+      blockedLvl7.reason === 'level_too_low' &&
+      blockedFirstSession.reason === 'first_session' &&
+      blockedZen.reason === 'mode_blocked' &&
+      blockedDaily.reason === 'mode_blocked' &&
+      blockedBefore25m.reason === 'cooldown_active' &&
+      allowedAfter25m.shouldShow === true &&
+      blockedByStarter.reason === 'ads_removed' &&
+      blockedByRemoveAds.reason === 'ads_removed';
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+  check(
+    'Interstitial rules: Quest lvl 8+ transition only, !firstSession, >=2.5m, 1/3 levels, Remove Ads & Starter 7d respected',
+    interstitialRulesOk
+  );
+
+  // 38. Shop products: Coin Packs, one-time Starter Pack (+1000 coins, +3 freezes, 7d ad-free), Pro Lifetime
+  let shopProductsOk = false;
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+    const now = 1_700_000_000_000;
+    const p500 = applyShopProductPurchase('coins_500', now);
+    const p1200 = applyShopProductPurchase('coins_1200', now);
+    const starter1 = applyShopProductPurchase('starter_pack', now);
+    const starter2 = applyShopProductPurchase('starter_pack', now);
+    const pro1 = applyShopProductPurchase('pro_lifetime', now);
+    const proHintsBefore = getProDailyHintsRemaining(pro1.save, 20261202);
+    shopProductsOk =
+      p500.save.coins === 500 &&
+      p1200.save.coins === 1700 &&
+      starter1.ok &&
+      starter1.save.coins === 2700 &&
+      starter1.save.daily.streakFreezes === 3 &&
+      starter1.save.economy.starterAdsRemovedUntilMs !== null &&
+      !starter2.ok &&
+      starter2.reason === 'already_purchased' &&
+      pro1.ok &&
+      pro1.save.economy.proUnlocked === true &&
+      proHintsBefore === 5;
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+  check(
+    'Shop products: coin packs, one-time Starter Pack, and Pro daily-hint bundle fulfillment',
+    shopProductsOk
+  );
+
   return results;
 }
 
@@ -1262,6 +1629,370 @@ function runDailyDomTest(): TestCaseResult {
   }
 }
 
+function runZenAndPairRushDomTest(): TestCaseResult {
+  const container = document.createElement('div');
+  container.style.display = 'none';
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  let latestCtx: ReturnType<typeof useGame> | null = null;
+  function ZenProbe() {
+    latestCtx = useGame();
+    return null;
+  }
+
+  // Build a simple Zen board with 7 moves available to verify unlimited >5 single-move undo
+  const base = createSampleLevelState();
+  const zenBoard: GameState = {
+    ...base,
+    columns: [
+      [{ id: 'z1', value: 1 }, { id: 'z2', value: 1 }],
+      [{ id: 'z3', value: 1 }, { id: 'z4', value: 1 }],
+      [{ id: 'z5', value: 1 }, { id: 'z6', value: 1 }],
+      [{ id: 'z7', value: 1 }],
+      [],
+      [],
+    ],
+    stock: [{ id: 'zs1', value: 1 }, { id: 'zs2', value: 1 }],
+    waste: { id: 'zw1', value: 1 },
+    freeCells: [null, null],
+    targets: [{ type: 'ODD' }, { type: 'EVEN' }],
+    movesLeft: 1, // Even with low input movesLeft, Zen normalizes to unlimited (999)
+  };
+
+  try {
+    // 1. HomeScreen has unlocked Zen and Pair Rush
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <HomeScreen
+            onPlay={() => {}}
+            onDaily={() => {}}
+            onZen={() => {}}
+            onPairRush={() => {}}
+            onLearn={() => {}}
+          />
+        </SettingsProvider>
+      );
+    });
+    const homeBtns = Array.from(container.querySelectorAll('button'));
+    const zenHomeBtn = homeBtns.find((b) => b.textContent?.includes('Zen'));
+    const prHomeBtn = homeBtns.find((b) => b.textContent?.includes('Pair Rush'));
+    const homeOk = Boolean(zenHomeBtn && !zenHomeBtn.disabled && prHomeBtn && !prHomeBtn.disabled);
+
+    // 2. Zen Mode renders session counter, unlimited >5 1-move undo, and Peaceful! panel
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider
+            initialGame={zenBoard}
+            zenTarget={{ initialSeed: 42, initialPreset: 'easy' }}
+            skipSaveRecording
+          >
+            <ZenProbe />
+            <GameBoard onBack={() => {}} />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+    const zenText = container.textContent ?? '';
+    const zenHudOk =
+      zenText.includes('Levels completed this session') &&
+      !zenText.includes('Par ') &&
+      !zenText.includes('No winning path from here');
+
+    // Perform 6 single moves (clear z2, clear z1, draw, draw, park z4, clear z7) then undo all 6 one by one!
+    const act = (fn: (ctx: NonNullable<typeof latestCtx>) => void) => {
+      flushSync(() => {
+        if (latestCtx) fn(latestCtx);
+      });
+    };
+    act((c) => c.selectCard('z2'));
+    act((c) => c.submitToTarget(0));
+    act((c) => c.selectCard('z1'));
+    act((c) => c.submitToTarget(0));
+    act((c) => c.drawFromStock());
+    act((c) => c.drawFromStock());
+    act((c) => c.selectCard('z4'));
+    act((c) => c.parkToFreeCell(0));
+    act((c) => c.selectCard('z7'));
+    act((c) => c.submitToTarget(0));
+
+    const moved6 = (latestCtx as ReturnType<typeof useGame> | null)?.state.movesUsed === 6;
+    const neverLost = (latestCtx as ReturnType<typeof useGame> | null)?.state.status === 'playing';
+    for (let u = 0; u < 6; u++) {
+      act((c) => c.undoOneMove());
+    }
+    const undoneAll6 =
+      (latestCtx as ReturnType<typeof useGame> | null)?.state.movesUsed === 0 &&
+      (latestCtx as ReturnType<typeof useGame> | null)?.canUndoOneMove === false;
+
+    // 3. ZenWinPanel renders Peaceful! + Next + Replay
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <ZenWinPanel
+            open
+            seedUsed={42}
+            presetLabel="Easy"
+            sessionCompleted={3}
+            onNext={() => {}}
+            onReplay={() => {}}
+            onHome={() => {}}
+          />
+        </SettingsProvider>
+      );
+    });
+    const zenWinText = container.textContent ?? '';
+    const zenWinOk =
+      zenWinText.includes('Peaceful!') &&
+      zenWinText.includes('Levels completed this session') &&
+      zenWinText.includes('Next') &&
+      zenWinText.includes('Replay');
+
+    // 4. PairRushScreen renders 12 tiles, Target, and 60s ring
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <PairRushScreen onBackHome={() => {}} initialSeed={101} />
+        </SettingsProvider>
+      );
+    });
+    const gridEl = container.querySelector('[aria-label="Pair Rush number grid"]');
+    const tileCount = gridEl?.querySelectorAll('button').length ?? 0;
+    const prText = container.textContent ?? '';
+    const prDomOk =
+      tileCount === 12 &&
+      prText.includes('Pair Rush') &&
+      prText.includes('Pair Target') &&
+      prText.includes('60');
+
+    return {
+      name: 'Zen & Pair Rush DOM: Home buttons unlocked, Zen >5 1-move undo & Peaceful! panel, Pair Rush 4x3 grid',
+      passed: homeOk && zenHudOk && moved6 && neverLost && undoneAll6 && zenWinOk && prDomOk,
+      detail: `home=${homeOk}, zenHud=${zenHudOk}, undo6=${moved6 && neverLost && undoneAll6}, zenWin=${zenWinOk}, prTiles=${tileCount}`,
+    };
+  } finally {
+    root.unmount();
+    container.remove();
+  }
+}
+
+function runEconomyDomTest(): TestCaseResult {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const saveBackup = localStorage.getItem(SAVE_KEY);
+
+  try {
+    localStorage.removeItem(SAVE_KEY);
+
+    // 1. ShopScreen renders DEMO ribbon, Watch for 30 coins, Starter Pack, Pro, Remove Ads, Coin Packs
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <ShopScreen onBack={() => {}} onOpenStats={() => {}} />
+        </SettingsProvider>
+      );
+    });
+    const shopText = container.textContent ?? '';
+    const shopOk =
+      (!IS_DEMO || shopText.includes('DEMO')) &&
+      shopText.includes('Watch for 30 coins') &&
+      shopText.includes('Starter Pack') &&
+      shopText.includes('Pro (Lifetime)') &&
+      shopText.includes('Remove Ads') &&
+      shopText.includes('500 Coins') &&
+      shopText.includes('8,000 Coins') &&
+      shopText.includes('US$1.99') &&
+      shopText.includes('US$7.99');
+
+    // 2. FairPlayModal renders pledge commitments
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <FairPlayModal open onClose={() => {}} />
+        </SettingsProvider>
+      );
+    });
+    const fairPlayText = container.textContent ?? '';
+    const fairPlayOk =
+      fairPlayText.includes('Fair-Play Pledge') &&
+      fairPlayText.includes('No ads during a level') &&
+      fairPlayText.includes('Every level is beatable without boosters');
+
+    // 3. LoseScreen renders opt-in rewarded ad buttons
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <LoseScreen
+            open
+            cardsRemaining={3}
+            canRewind={false}
+            onWatchForPlusMoves={() => {}}
+            onWatchForFreeHint={() => {}}
+            onRetry={() => {}}
+            onRewind={() => {}}
+            onHome={() => {}}
+          />
+        </SettingsProvider>
+      );
+    });
+    const loseText = container.textContent ?? '';
+    const loseAdsOk =
+      loseText.includes('Watch for +3 moves') &&
+      loseText.includes('Watch for a free hint');
+
+    // 4. Boosters in GameProvider: 1st Hint free, 2nd Hint 20 coins (or lowCoinsPrompt),
+    //    Extra Rewind 30 coins, +3 Moves 40 coins once/level, Zen/Learn free!
+    localStorage.removeItem(SAVE_KEY);
+    grantCoins(90); // exact budget for 20 + 30 + 40 = 90 coins
+    const boosterBoard: GameState = {
+      levelNumber: 1,
+      columns: [
+        [{ id: 'b1', value: 7 }],
+        [{ id: 'b2', value: 3 }],
+        [],
+        [],
+        [],
+        [],
+      ],
+      stock: [{ id: 'bs1', value: 5 }],
+      waste: null,
+      freeCells: [null, null],
+      selection: [],
+      targets: [{ type: 'SUM_EQ', value: 10 }],
+      movesLeft: 10,
+      movesUsed: 0,
+      par: 2,
+      streak: 0,
+      rewindUsed: false,
+      history: [],
+      status: 'playing',
+    };
+
+    let ctxRef: ReturnType<typeof useGame> | null = null;
+    function EconomyProbe() {
+      ctxRef = useGame();
+      return null;
+    }
+
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider initialGame={boosterBoard} skipSaveRecording>
+            <EconomyProbe />
+            <GameBoard onBack={() => {}} onOpenShop={() => {}} />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+
+    const act = (fn: (c: ReturnType<typeof useGame>) => void) => {
+      flushSync(() => {
+        if (ctxRef) fn(ctxRef);
+      });
+    };
+
+    // 1st hint free (coins stay 90)
+    act((c) => c.requestHint());
+    const afterHint1Coins = loadSave().coins;
+    // 2nd hint costs 20 (coins -> 70)
+    act((c) => c.requestHint());
+    const afterHint2Coins = loadSave().coins;
+
+    // Make 1 move so rewind is available, free rewind (coins stay 70), make 1 move, extra rewind (coins -> 40)
+    act((c) => c.drawFromStock());
+    act((c) => c.rewind());
+    const afterFreeRewindCoins = loadSave().coins;
+    act((c) => c.drawFromStock());
+    act((c) => c.rewind());
+    const afterExtraRewindCoins = loadSave().coins;
+
+    // +3 Moves costs 40 (coins -> 0, movesLeft increases by 3), 2nd call blocked
+    const movesBeforePlus = (ctxRef as ReturnType<typeof useGame> | null)?.state.movesLeft ?? 0;
+    act((c) => c.usePlusThreeMoves());
+    const movesAfterPlus = (ctxRef as ReturnType<typeof useGame> | null)?.state.movesLeft ?? 0;
+    const afterPlusCoins = loadSave().coins;
+    act((c) => c.usePlusThreeMoves());
+    const movesAfterSecondPlus = (ctxRef as ReturnType<typeof useGame> | null)?.state.movesLeft ?? 0;
+
+    // Now coins === 0: requesting another hint triggers lowCoinsPrompt & keeps coins === 0
+    act((c) => c.requestHint());
+    const promptShown = Boolean(
+      (ctxRef as ReturnType<typeof useGame> | null)?.lowCoinsPrompt
+    );
+    const coinsStillZero = loadSave().coins === 0;
+    const modalShowsGetCoins = (container.textContent ?? '').includes('Get coins');
+
+    // Zen mode never charges coins even for multiple hints
+    localStorage.removeItem(SAVE_KEY);
+    grantCoins(50);
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider
+            initialGame={boosterBoard}
+            zenTarget={{ initialSeed: 7, initialPreset: 'easy' }}
+            skipSaveRecording
+          >
+            <EconomyProbe />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+    act((c) => c.requestHint());
+    act((c) => c.requestHint());
+    const zenFreeOk = loadSave().coins === 50;
+
+    // Learn/Tutorial mode never charges coins
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider
+            initialGame={boosterBoard}
+            tutorialMode
+            skipSaveRecording
+          >
+            <EconomyProbe />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+    act((c) => c.requestHint());
+    act((c) => c.requestHint());
+    const learnFreeOk = loadSave().coins === 50;
+
+    const boostersOk =
+      afterHint1Coins === 90 &&
+      afterHint2Coins === 70 &&
+      afterFreeRewindCoins === 70 &&
+      afterExtraRewindCoins === 40 &&
+      movesAfterPlus === movesBeforePlus + 3 &&
+      movesAfterSecondPlus === movesAfterPlus &&
+      afterPlusCoins === 0 &&
+      promptShown &&
+      coinsStillZero &&
+      modalShowsGetCoins &&
+      zenFreeOk &&
+      learnFreeOk;
+
+    return {
+      name: 'Economy DOM & Boosters: Shop DEMO ribbon, Fair-Play modal, LoseScreen ads, Hint/ExtraRewind/+3Moves pricing, Zen/Learn free',
+      passed: shopOk && fairPlayOk && loseAdsOk && boostersOk,
+      detail: `shop=${shopOk}, fairPlay=${fairPlayOk}, loseAds=${loseAdsOk}, boosters=${boostersOk}`,
+    };
+  } finally {
+    root.unmount();
+    container.remove();
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+}
+
 export function SelfTestScreen() {
   const syncResults = useMemo(() => runSelfTests(), []);
   const [domResults, setDomResults] = useState<TestCaseResult[]>([]);
@@ -1272,6 +2003,8 @@ export function SelfTestScreen() {
       runEndScreensDomTest(),
       runLearnAndCoachMarkDomTest(),
       runDailyDomTest(),
+      runZenAndPairRushDomTest(),
+      runEconomyDomTest(),
     ]);
   }, []);
 
