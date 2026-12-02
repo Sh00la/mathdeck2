@@ -2,7 +2,13 @@
 import { createRng } from './rng';
 import { satisfiesRule } from './rules';
 import { solve, type SolverResult } from './solver';
-import type { Card, CardValue, GameState, TargetRule } from './types';
+import type {
+  Card,
+  CardKind,
+  CardValue,
+  GameState,
+  TargetRule,
+} from './types';
 
 export type DifficultyId = 'easy' | 'medium' | 'hard';
 
@@ -12,7 +18,19 @@ export type AllowedTargetKind =
   | 'PRIME'
   | 'SQUARE'
   | 'EVEN'
-  | 'ODD';
+  | 'ODD'
+  | 'BETWEEN'
+  | 'GREATER_THAN'
+  | 'LESS_THAN'
+  | 'DIVISOR_OF'
+  | 'ALGEBRA';
+
+export interface SpecialCardConfig {
+  allowWild?: boolean;
+  maxWild?: number;
+  allowLockedAndKey?: boolean;
+  maxLockPairs?: number;
+}
 
 export interface DifficultyConfig {
   id: DifficultyId;
@@ -24,6 +42,7 @@ export interface DifficultyConfig {
   allowedCardValues: CardValue[];
   slack: number;
   targetTotalCards: number;
+  specialCards?: SpecialCardConfig;
 }
 
 export const DIFFICULTY_PRESETS: Record<DifficultyId, DifficultyConfig> = {
@@ -37,6 +56,12 @@ export const DIFFICULTY_PRESETS: Record<DifficultyId, DifficultyConfig> = {
     allowedCardValues: [1, 2, 3, 4, 5, 6, 7, 8, 9],
     slack: 4,
     targetTotalCards: 14,
+    specialCards: {
+      allowWild: false,
+      maxWild: 0,
+      allowLockedAndKey: false,
+      maxLockPairs: 0,
+    },
   },
   medium: {
     id: 'medium',
@@ -44,10 +69,25 @@ export const DIFFICULTY_PRESETS: Record<DifficultyId, DifficultyConfig> = {
     columns: 6,
     cardsPerColumnRange: [2, 4],
     stockSize: 5,
-    allowedTargets: ['SUM_EQ', 'EVEN', 'ODD', 'MULTIPLE_OF'],
+    allowedTargets: [
+      'SUM_EQ',
+      'EVEN',
+      'ODD',
+      'MULTIPLE_OF',
+      'BETWEEN',
+      'GREATER_THAN',
+      'LESS_THAN',
+      'ALGEBRA',
+    ],
     allowedCardValues: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
     slack: 3,
     targetTotalCards: 22,
+    specialCards: {
+      allowWild: true,
+      maxWild: 1,
+      allowLockedAndKey: true,
+      maxLockPairs: 1,
+    },
   },
   hard: {
     id: 'hard',
@@ -55,10 +95,28 @@ export const DIFFICULTY_PRESETS: Record<DifficultyId, DifficultyConfig> = {
     columns: 6,
     cardsPerColumnRange: [3, 5],
     stockSize: 7,
-    allowedTargets: ['SUM_EQ', 'MULTIPLE_OF', 'PRIME', 'SQUARE', 'EVEN', 'ODD'],
+    allowedTargets: [
+      'SUM_EQ',
+      'MULTIPLE_OF',
+      'PRIME',
+      'SQUARE',
+      'EVEN',
+      'ODD',
+      'BETWEEN',
+      'GREATER_THAN',
+      'LESS_THAN',
+      'DIVISOR_OF',
+      'ALGEBRA',
+    ],
     allowedCardValues: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
     slack: 2,
     targetTotalCards: 30,
+    specialCards: {
+      allowWild: true,
+      maxWild: 2,
+      allowLockedAndKey: true,
+      maxLockPairs: 2,
+    },
   },
 };
 
@@ -84,11 +142,14 @@ function shuffleInPlace<T>(rng: () => number, arr: T[]): T[] {
   return arr;
 }
 
+const KEY_GROUP_IDS = ['gold', 'mint', 'coral'] as const;
+
 function chooseTargets(
   rng: () => number,
   difficulty: DifficultyConfig
 ): TargetRule[] {
   const allowed = difficulty.allowedTargets;
+  const allowedSet = new Set(allowed);
   const maxVal =
     difficulty.allowedCardValues[difficulty.allowedCardValues.length - 1];
   const targets: TargetRule[] = [];
@@ -114,17 +175,52 @@ function chooseTargets(
         return { type: 'EVEN' };
       case 'ODD':
         return { type: 'ODD' };
+      case 'BETWEEN': {
+        const min = 7 + Math.floor(rng() * 7); // 7..13
+        const width = 3 + Math.floor(rng() * 2); // 3..4
+        return { type: 'BETWEEN', min, max: Math.min(20, min + width) };
+      }
+      case 'GREATER_THAN': {
+        const threshold = Math.min(maxVal * 2 - 2, 14 + Math.floor(rng() * 6)); // 14..19
+        return { type: 'GREATER_THAN', value: threshold };
+      }
+      case 'LESS_THAN': {
+        const threshold = 6 + Math.floor(rng() * 4); // 6..9
+        return { type: 'LESS_THAN', value: threshold };
+      }
+      case 'DIVISOR_OF': {
+        const bases = [12, 18, 20, 24, 30, 36];
+        return { type: 'DIVISOR_OF', value: pickRandom(rng, bases) };
+      }
+      case 'ALGEBRA': {
+        const targetSum = 6 + Math.floor(rng() * Math.max(4, Math.min(12, maxVal)));
+        const offsets =
+          targetSum <= 5 ? [1, 2, 3, 4, 5] : [-3, -2, -1, 1, 2, 3, 4, 5];
+        const offset = pickRandom(rng, offsets);
+        return { type: 'ALGEBRA', offset, rhs: targetSum + offset };
+      }
     }
   };
 
   const ruleKey = (r: TargetRule): string => {
-    if (r.type === 'SUM_EQ' || r.type === 'MULTIPLE_OF') {
-      return `${r.type}:${r.value}`;
+    switch (r.type) {
+      case 'SUM_EQ':
+      case 'MULTIPLE_OF':
+      case 'GREATER_THAN':
+      case 'LESS_THAN':
+      case 'DIVISOR_OF':
+        return `${r.type}:${r.value}`;
+      case 'BETWEEN':
+        return `BETWEEN:${r.min}-${r.max}`;
+      case 'ALGEBRA':
+        return `ALGEBRA:${r.rhs - r.offset}`;
+      default:
+        return r.type;
     }
-    return r.type;
   };
 
   const tryAdd = (kind: AllowedTargetKind): boolean => {
+    if (!allowedSet.has(kind)) return false;
     for (let attempt = 0; attempt < 16; attempt++) {
       const rule = makeCandidate(kind);
       const key = ruleKey(rule);
@@ -137,27 +233,62 @@ function chooseTargets(
     return false;
   };
 
-  // Ensure preset signature rules appear prominently while avoiding parity-only
-  // combinatorial explosion on large Hard boards.
+  const v2Pool = allowed.filter(
+    (k) =>
+      k === 'BETWEEN' ||
+      k === 'GREATER_THAN' ||
+      k === 'LESS_THAN' ||
+      k === 'DIVISOR_OF' ||
+      k === 'ALGEBRA'
+  );
+
   if (difficulty.id === 'easy') {
     tryAdd('SUM_EQ');
     tryAdd(rng() < 0.5 ? 'EVEN' : 'ODD');
+    if (v2Pool.length > 0 && rng() < 0.5) {
+      tryAdd(pickRandom(rng, v2Pool));
+    }
     tryAdd('SUM_EQ');
   } else if (difficulty.id === 'medium') {
     tryAdd('MULTIPLE_OF');
-    tryAdd('SUM_EQ');
-    tryAdd(rng() < 0.65 ? (rng() < 0.5 ? 'EVEN' : 'ODD') : 'SUM_EQ');
+    if (v2Pool.length > 0) {
+      tryAdd(pickRandom(rng, v2Pool));
+    } else {
+      tryAdd('SUM_EQ');
+    }
+    tryAdd(rng() < 0.5 ? 'SUM_EQ' : rng() < 0.5 ? 'EVEN' : 'ODD');
   } else {
-    // Hard: feature PRIME and SQUARE + SUM_EQ / MULTIPLE_OF (keeps search crisp)
+    // Hard: feature PRIME / SQUARE + crisp v2 rule + SUM_EQ / MULTIPLE_OF / DIVISOR_OF
     tryAdd(rng() < 0.5 ? 'PRIME' : 'SQUARE');
-    tryAdd(usedDescriptions.has('PRIME') ? 'SQUARE' : 'PRIME');
-    tryAdd(rng() < 0.5 ? 'MULTIPLE_OF' : 'SUM_EQ');
+    if (v2Pool.length > 0) {
+      const crispV2 = v2Pool.filter((k) => k !== 'GREATER_THAN');
+      tryAdd(pickRandom(rng, crispV2.length > 0 ? crispV2 : v2Pool));
+    } else {
+      tryAdd(usedDescriptions.has('PRIME') ? 'SQUARE' : 'PRIME');
+    }
+    const thirdCandidates: AllowedTargetKind[] = [
+      'DIVISOR_OF',
+      'BETWEEN',
+      'ALGEBRA',
+      'MULTIPLE_OF',
+      'SUM_EQ',
+    ].filter((k) => allowedSet.has(k as AllowedTargetKind)) as AllowedTargetKind[];
+    if (thirdCandidates.length > 0) {
+      tryAdd(pickRandom(rng, thirdCandidates));
+    }
   }
 
   let safety = 0;
+  // Avoid stacking broad parity/inequality rules on Hard to keep solver fast
+  const crispAllowed =
+    difficulty.id === 'hard'
+      ? allowed.filter((k) => k !== 'EVEN' && k !== 'ODD' && k !== 'GREATER_THAN')
+      : allowed;
+  const fallbackPool = crispAllowed.length > 0 ? crispAllowed : allowed;
+
   while (targets.length < 3 && safety < 32) {
     safety++;
-    tryAdd(pickRandom(rng, allowed));
+    tryAdd(pickRandom(rng, fallbackPool));
   }
 
   return targets;
@@ -169,7 +300,7 @@ function makeGroupForRule(
   size: 1 | 2 | 3,
   allowedValues: CardValue[]
 ): CardValue[] | null {
-  const maxAttempt = 80;
+  const maxAttempt = 100;
   for (let i = 0; i < maxAttempt; i++) {
     const group: CardValue[] = [];
     let sum = 0;
@@ -185,6 +316,12 @@ function makeGroupForRule(
   return null;
 }
 
+interface PlannedSlot {
+  value: CardValue;
+  kind: CardKind;
+  keyId?: string;
+}
+
 function buildBackwardCandidate(
   seed: number,
   difficulty: DifficultyConfig
@@ -195,10 +332,9 @@ function buildBackwardCandidate(
   const [minCol, maxCol] = difficulty.cardsPerColumnRange;
   const numCols = difficulty.columns;
 
-  // Target column card count = targetTotalCards - stockSize - 1 (waste), with slight +-1 variety
   const hasWaste = difficulty.stockSize > 0;
   const stockPlusWaste = difficulty.stockSize + (hasWaste ? 1 : 0);
-  const jitter = Math.floor(rng() * 3) - 1; // -1, 0, or +1
+  const jitter = Math.floor(rng() * 3) - 1;
   const desiredColCards = Math.max(
     numCols * minCol,
     Math.min(
@@ -207,7 +343,6 @@ function buildBackwardCandidate(
     )
   );
 
-  // Build column height budgets within cardsPerColumnRange
   const colBudgets = new Array<number>(numCols).fill(minCol);
   let assignedColCards = numCols * minCol;
   while (assignedColCards < desiredColCards) {
@@ -223,7 +358,6 @@ function buildBackwardCandidate(
 
   const totalCards = assignedColCards + stockPlusWaste;
 
-  // Partition totalCards into groups of size 1..3 (varied 2 and 3, occasional 1)
   const groupSizes: Array<1 | 2 | 3> = [];
   let remaining = totalCards;
   while (remaining > 0) {
@@ -244,8 +378,7 @@ function buildBackwardCandidate(
     }
   }
 
-  // Create card value groups satisfying chosen targets
-  const groups: CardValue[][] = [];
+  const groups: PlannedSlot[][] = [];
   for (const size of groupSizes) {
     const startRuleIdx = Math.floor(rng() * targets.length);
     let created: CardValue[] | null = null;
@@ -255,7 +388,6 @@ function buildBackwardCandidate(
       if (created) break;
     }
     if (!created) {
-      // Fallback: pick any rule that accepts a 1-3 card group
       for (const rule of targets) {
         for (const fallbackSize of [2, 3, 1] as const) {
           created = makeGroupForRule(
@@ -270,7 +402,77 @@ function buildBackwardCandidate(
       }
     }
     if (created) {
-      groups.push(created);
+      groups.push(created.map((value) => ({ value, kind: 'normal' })));
+    }
+  }
+
+  // Assign Key + Locked pairs strictly respecting forward solution order (key in earlier group, lock in later group)
+  const special = difficulty.specialCards;
+  if (special?.allowLockedAndKey && groups.length >= 4) {
+    const maxPairs = Math.min(
+      special.maxLockPairs ?? 1,
+      Math.floor(groups.length / 3),
+      KEY_GROUP_IDS.length
+    );
+    const pairCount =
+      maxPairs > 1 && rng() < 0.45 ? 2 : maxPairs >= 1 ? 1 : 0;
+
+    const usedKeyGroupIndices = new Set<number>();
+    const split = Math.max(1, Math.floor(groups.length / 2));
+
+    for (let p = 0; p < pairCount; p++) {
+      const keyId = KEY_GROUP_IDS[p];
+      const earlyCandidates: number[] = [];
+      for (let gIdx = 0; gIdx < split; gIdx++) {
+        if (!usedKeyGroupIndices.has(gIdx) && groups[gIdx].some((s) => s.kind === 'normal')) {
+          earlyCandidates.push(gIdx);
+        }
+      }
+      if (earlyCandidates.length === 0) break;
+      const keyGroupIdx = pickRandom(rng, earlyCandidates);
+      usedKeyGroupIndices.add(keyGroupIdx);
+
+      const keySlot = groups[keyGroupIdx].find((s) => s.kind === 'normal');
+      if (!keySlot) continue;
+
+      const lateNormalSlots: PlannedSlot[] = [];
+      for (let gIdx = keyGroupIdx + 1; gIdx < groups.length; gIdx++) {
+        for (const slot of groups[gIdx]) {
+          if (slot.kind === 'normal') {
+            lateNormalSlots.push(slot);
+          }
+        }
+      }
+      if (lateNormalSlots.length === 0) continue;
+
+      keySlot.kind = 'key';
+      keySlot.keyId = keyId;
+
+      const lockTargetCount =
+        lateNormalSlots.length >= 2 && rng() < 0.35 ? 2 : 1;
+      shuffleInPlace(rng, lateNormalSlots);
+      for (let l = 0; l < lockTargetCount; l++) {
+        lateNormalSlots[l].kind = 'locked';
+        lateNormalSlots[l].keyId = keyId;
+      }
+    }
+  }
+
+  // Assign Wild cards on remaining normal slots (wild keeps every group >= 1..13 solvable)
+  if (special?.allowWild) {
+    const maxWild = special.maxWild ?? 1;
+    const wildCount =
+      maxWild > 1 && rng() < 0.4 ? 2 : maxWild >= 1 ? 1 : 0;
+    const normalSlots: PlannedSlot[] = [];
+    for (const grp of groups) {
+      for (const slot of grp) {
+        if (slot.kind === 'normal') normalSlots.push(slot);
+      }
+    }
+    shuffleInPlace(rng, normalSlots);
+    for (let w = 0; w < Math.min(wildCount, normalSlots.length); w++) {
+      normalSlots[w].kind = 'wild';
+      normalSlots[w].value = 1;
     }
   }
 
@@ -281,25 +483,24 @@ function buildBackwardCandidate(
   const colRemaining = [...colBudgets];
   let cardIdCounter = 0;
 
-  const makeCard = (value: CardValue): Card => ({
+  const makeCard = (slot: PlannedSlot): Card => ({
     id: `card-${seed}-${cardIdCounter++}`,
-    value,
+    value: slot.value,
+    ...(slot.kind !== 'normal' ? { kind: slot.kind } : {}),
+    ...(slot.keyId ? { keyId: slot.keyId } : {}),
   });
 
-  // Decide which groups contribute 1 card to stock+waste
   let stockQuota = stockPlusWaste;
   const groupOrder = groups.map((g, idx) => ({ g, idx }));
 
   for (let gi = 0; gi < groupOrder.length; gi++) {
-    const values = [...groupOrder[gi].g];
+    const slots = [...groupOrder[gi].g];
     const groupsLeft = groupOrder.length - gi;
 
-    // Assign at most 1 card from this group to stock/waste when quota remains
-    // (or more only if column slots are exhausted)
     const totalColRem = colRemaining.reduce((a, b) => a + b, 0);
     let putInStockCount = 0;
-    if (stockQuota > 0 && values.length > 0) {
-      const mustPut = Math.max(0, values.length - totalColRem);
+    if (stockQuota > 0 && slots.length > 0) {
+      const mustPut = Math.max(0, slots.length - totalColRem);
       if (mustPut > 0) {
         putInStockCount = Math.min(stockQuota, mustPut);
       } else if (stockQuota >= groupsLeft || rng() < stockQuota / groupsLeft) {
@@ -308,35 +509,31 @@ function buildBackwardCandidate(
     }
 
     for (let s = 0; s < putInStockCount; s++) {
-      const v = values.pop()!;
-      stockPool.push(makeCard(v));
+      const slot = slots.pop()!;
+      stockPool.push(makeCard(slot));
       stockQuota--;
     }
 
-    // Place remaining values of this group into distinct columns (prepend so earlier
-    // forward-order groups sit closer to the exposed bottom of each column).
     const availableCols: number[] = [];
     for (let c = 0; c < numCols; c++) {
       if (colRemaining[c] > 0) availableCols.push(c);
     }
     shuffleInPlace(rng, availableCols);
-    // Prefer columns with larger remaining budget first so heights balance naturally
     availableCols.sort((a, b) => colRemaining[b] - colRemaining[a]);
 
-    for (let vi = 0; vi < values.length; vi++) {
-      const val = values[vi];
+    for (let vi = 0; vi < slots.length; vi++) {
+      const slot = slots[vi];
       let targetCol = availableCols[vi];
       if (targetCol === undefined) {
-        // Fallback to any column with remaining capacity
         const fallback = colRemaining.findIndex((r) => r > 0);
         if (fallback !== -1) {
           targetCol = fallback;
         } else {
-          stockPool.push(makeCard(val));
+          stockPool.push(makeCard(slot));
           continue;
         }
       }
-      columns[targetCol].unshift(makeCard(val));
+      columns[targetCol].unshift(makeCard(slot));
       colRemaining[targetCol]--;
     }
   }

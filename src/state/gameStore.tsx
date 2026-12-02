@@ -17,7 +17,7 @@ import {
   canParkSelectedCard,
   deselectCard as deselectCardPure,
   drawFromStock as drawFromStockPure,
-  getSelectedSum,
+  getSelectionStats,
   parkToFreeCell as parkToFreeCellPure,
   rewindMoves as rewindMovesPure,
   selectCard as selectCardPure,
@@ -53,6 +53,11 @@ export interface ActiveHint {
   nonce: number;
 }
 
+export interface UnlockedFeedback {
+  cardIds: string[];
+  nonce: number;
+}
+
 interface StoreState {
   seed: number;
   presetId: DifficultyId;
@@ -64,6 +69,7 @@ interface StoreState {
   momentumNoticeNonce: number | null;
   activeHint: ActiveHint | null;
   hintDeadEndNotice: boolean;
+  unlockedFeedback: UnlockedFeedback | null;
   wasteFlipKey: number;
 }
 
@@ -77,6 +83,7 @@ type GameAction =
   | { type: 'REWIND' }
   | { type: 'REQUEST_HINT' }
   | { type: 'CLEAR_HINT'; nonce: number }
+  | { type: 'CLEAR_UNLOCKED'; nonce: number }
   | { type: 'DISMISS_HINT_DEAD_END' }
   | { type: 'CLEAR_REJECTION'; nonce: number }
   | { type: 'CLEAR_FREE_CELL_REJECTION'; nonce: number }
@@ -105,6 +112,7 @@ function createGeneratedStoreState(
     momentumNoticeNonce: null,
     activeHint: null,
     hintDeadEndNotice: false,
+    unlockedFeedback: null,
     wasteFlipKey: 0,
   };
 }
@@ -154,6 +162,13 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
           momentumNoticeNonce: result.momentumTriggered
             ? (state.momentumNoticeNonce ?? 0) + 1
             : state.momentumNoticeNonce,
+          unlockedFeedback:
+            result.unlockedCardIds.length > 0
+              ? {
+                  cardIds: result.unlockedCardIds,
+                  nonce: (state.unlockedFeedback?.nonce ?? 0) + 1,
+                }
+              : state.unlockedFeedback,
         };
       }
       return {
@@ -211,6 +226,7 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
         freeCellRejection: null,
         activeHint: null,
         hintDeadEndNotice: false,
+        unlockedFeedback: null,
       };
     case 'REQUEST_HINT': {
       if (state.game.status !== 'playing') return state;
@@ -238,6 +254,17 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
       return {
         ...state,
         activeHint: null,
+      };
+    case 'CLEAR_UNLOCKED':
+      if (
+        !state.unlockedFeedback ||
+        state.unlockedFeedback.nonce !== action.nonce
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        unlockedFeedback: null,
       };
     case 'DISMISS_HINT_DEAD_END':
       return {
@@ -280,6 +307,7 @@ function gameReducer(state: StoreState, action: GameAction): StoreState {
         momentumNoticeNonce: null,
         activeHint: null,
         hintDeadEndNotice: false,
+        unlockedFeedback: null,
         wasteFlipKey: 0,
       };
     case 'REGENERATE_LEVEL':
@@ -293,6 +321,7 @@ interface GameContextValue {
   presetId: DifficultyId;
   solverMeta: SolverMeta;
   selectedSum: number;
+  selectedWildCount: number;
   canPark: boolean;
   deadEnd: boolean;
   stars: 1 | 2 | 3;
@@ -302,6 +331,7 @@ interface GameContextValue {
   momentumNoticeNonce: number | null;
   activeHint: ActiveHint | null;
   hintDeadEndNotice: boolean;
+  unlockedCardIds: string[];
   wasteFlipKey: number;
   selectCard: (cardId: string) => void;
   deselectCard: (cardId: string) => void;
@@ -361,6 +391,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [store.activeHint]);
 
+  useEffect(() => {
+    if (!store.unlockedFeedback) return;
+    const nonce = store.unlockedFeedback.nonce;
+    const timer = window.setTimeout(() => {
+      dispatch({ type: 'CLEAR_UNLOCKED', nonce });
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [store.unlockedFeedback]);
+
   const selectCard = useCallback((cardId: string) => {
     dispatch({ type: 'SELECT_CARD', cardId });
   }, []);
@@ -408,7 +447,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const selectedSum = useMemo(() => getSelectedSum(store.game), [store.game]);
+  const selectionStats = useMemo(
+    () => getSelectionStats(store.game),
+    [store.game]
+  );
+  const selectedSum = selectionStats.fixedSum;
+  const selectedWildCount = selectionStats.wildCount;
   const canPark = useMemo(() => canParkSelectedCard(store.game), [store.game]);
   const deadEnd = useMemo(
     () => detectDeadEnd(store.game),
@@ -428,6 +472,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [store.game.movesUsed, store.game.par]
   );
 
+  const unlockedCardIds = useMemo(
+    () => store.unlockedFeedback?.cardIds ?? [],
+    [store.unlockedFeedback]
+  );
+
   const value = useMemo<GameContextValue>(
     () => ({
       state: store.game,
@@ -435,6 +484,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       presetId: store.presetId,
       solverMeta: store.solverMeta,
       selectedSum,
+      selectedWildCount,
       canPark,
       deadEnd,
       stars,
@@ -444,6 +494,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       momentumNoticeNonce: store.momentumNoticeNonce,
       activeHint: store.activeHint,
       hintDeadEndNotice: store.hintDeadEndNotice,
+      unlockedCardIds,
       wasteFlipKey: store.wasteFlipKey,
       selectCard,
       deselectCard,
@@ -463,6 +514,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       store.presetId,
       store.solverMeta,
       selectedSum,
+      selectedWildCount,
       canPark,
       deadEnd,
       stars,
@@ -471,6 +523,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       store.momentumNoticeNonce,
       store.activeHint,
       store.hintDeadEndNotice,
+      unlockedCardIds,
       store.wasteFlipKey,
       selectCard,
       deselectCard,

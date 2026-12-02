@@ -155,13 +155,37 @@
   animation: mdMomentumBadge 1600ms ease-out forwards;
 }
 
+@keyframes mdLockUnlock {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  25% {
+    transform: translate3d(-2px, -3px, 0) rotate(-14deg) scale(1.12);
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(2px, 2px, 0) rotate(10deg) scale(1.02);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(0, 26px, 0) rotate(22deg) scale(0.75);
+    opacity: 0;
+  }
+}
+
+.md-lock-unlock {
+  animation: mdLockUnlock 300ms ease-in forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .md-ambient-a,
   .md-ambient-b,
   .md-logo-float,
   .md-shake,
   .md-card-flip,
-  .md-momentum-badge {
+  .md-momentum-badge,
+  .md-lock-unlock {
     animation: none;
   }
   .md-hint-pulse {

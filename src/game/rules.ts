@@ -40,6 +40,16 @@ export function satisfiesRule(rule: TargetRule, sum: number): boolean {
       return sum > 0 && sum % 2 === 0;
     case 'ODD':
       return sum > 0 && sum % 2 === 1;
+    case 'BETWEEN':
+      return sum >= rule.min && sum <= rule.max;
+    case 'GREATER_THAN':
+      return sum > rule.value;
+    case 'LESS_THAN':
+      return sum > 0 && sum < rule.value;
+    case 'DIVISOR_OF':
+      return sum > 0 && rule.value > 0 && rule.value % sum === 0;
+    case 'ALGEBRA':
+      return sum === rule.rhs - rule.offset;
   }
 }
 
@@ -57,7 +67,72 @@ export function describeRule(rule: TargetRule): string {
       return 'even';
     case 'ODD':
       return 'odd';
+    case 'BETWEEN':
+      return `${rule.min}–${rule.max}`;
+    case 'GREATER_THAN':
+      return `> ${rule.value}`;
+    case 'LESS_THAN':
+      return `< ${rule.value}`;
+    case 'DIVISOR_OF':
+      return `divides ${rule.value}`;
+    case 'ALGEBRA':
+      return rule.offset >= 0
+        ? `x + ${rule.offset} = ${rule.rhs}`
+        : `x - ${Math.abs(rule.offset)} = ${rule.rhs}`;
   }
+}
+
+export function resolveWildValues(
+  fixedSum: number,
+  wildCount: number,
+  rule: TargetRule
+): CardValue[] | null {
+  if (wildCount === 0) {
+    return satisfiesRule(rule, fixedSum) ? [] : null;
+  }
+  if (wildCount === 1) {
+    for (let v = 1; v <= 13; v++) {
+      if (satisfiesRule(rule, fixedSum + v)) {
+        return [v as CardValue];
+      }
+    }
+    return null;
+  }
+  if (wildCount === 2) {
+    for (let total = 2; total <= 26; total++) {
+      if (!satisfiesRule(rule, fixedSum + total)) continue;
+      const w1 = Math.max(1, total - 13);
+      const w2 = total - w1;
+      return [w1 as CardValue, w2 as CardValue];
+    }
+    return null;
+  }
+  if (wildCount === 3) {
+    for (let total = 3; total <= 39; total++) {
+      if (!satisfiesRule(rule, fixedSum + total)) continue;
+      const w1 = Math.max(1, total - 26);
+      const rem = total - w1;
+      const w2 = Math.max(1, rem - 13);
+      const w3 = rem - w2;
+      return [w1 as CardValue, w2 as CardValue, w3 as CardValue];
+    }
+    return null;
+  }
+  return null;
+}
+
+export function canSatisfyWithWild(
+  fixedSum: number,
+  wildCount: number,
+  rule: TargetRule
+): boolean {
+  if (wildCount === 0) return satisfiesRule(rule, fixedSum);
+  const minWild = wildCount;
+  const maxWild = wildCount * 13;
+  for (let total = minWild; total <= maxWild; total++) {
+    if (satisfiesRule(rule, fixedSum + total)) return true;
+  }
+  return false;
 }
 
 export function checkTargetRule(sum: number, rule: TargetRule): boolean {
@@ -86,14 +161,15 @@ export function getExposedCards(state: GameState): Card[] {
   const exposed: Card[] = [];
   for (const col of state.columns) {
     if (col.length > 0) {
-      exposed.push(col[col.length - 1]);
+      const top = col[col.length - 1];
+      if (top.kind !== 'locked') exposed.push(top);
     }
   }
-  if (state.waste) {
+  if (state.waste && state.waste.kind !== 'locked') {
     exposed.push(state.waste);
   }
   for (const cell of state.freeCells) {
-    if (cell) {
+    if (cell && cell.kind !== 'locked') {
       exposed.push(cell);
     }
   }
@@ -127,8 +203,24 @@ export function getSelectedCards(state: GameState): Card[] {
   return result;
 }
 
+export function getSelectionStats(state: GameState): {
+  fixedSum: number;
+  wildCount: number;
+} {
+  let fixedSum = 0;
+  let wildCount = 0;
+  for (const card of getSelectedCards(state)) {
+    if (card.kind === 'wild') {
+      wildCount++;
+    } else {
+      fixedSum += card.value;
+    }
+  }
+  return { fixedSum, wildCount };
+}
+
 export function getSelectedSum(state: GameState): number {
-  return getSelectedCards(state).reduce((acc, card) => acc + card.value, 0);
+  return getSelectionStats(state).fixedSum;
 }
 
 export function selectCard(state: GameState, cardId: string): GameState {
@@ -169,41 +261,107 @@ export function submitToTarget(
   targetIndex: number
 ): SubmitResult {
   if (state.status !== 'playing' || state.movesLeft <= 0) {
-    return { state, accepted: false, momentumTriggered: false };
+    return {
+      state,
+      accepted: false,
+      momentumTriggered: false,
+      unlockedCardIds: [],
+    };
   }
   const target = state.targets[targetIndex];
   if (!target || state.selection.length === 0) {
-    return { state, accepted: false, momentumTriggered: false };
+    return {
+      state,
+      accepted: false,
+      momentumTriggered: false,
+      unlockedCardIds: [],
+    };
   }
 
-  const selectedSet = new Set(state.selection);
-  const sum = getSelectedSum(state);
-  if (!satisfiesRule(target, sum)) {
+  const selectedCards = getSelectedCards(state);
+  if (selectedCards.length !== state.selection.length) {
     return {
       accepted: false,
       momentumTriggered: false,
+      unlockedCardIds: [],
+      state: state.streak === 0 ? state : { ...state, streak: 0 },
+    };
+  }
+
+  let fixedSum = 0;
+  let wildCount = 0;
+  for (const card of selectedCards) {
+    if (card.kind === 'locked') {
+      return {
+        accepted: false,
+        momentumTriggered: false,
+        unlockedCardIds: [],
+        state: state.streak === 0 ? state : { ...state, streak: 0 },
+      };
+    }
+    if (card.kind === 'wild') wildCount++;
+    else fixedSum += card.value;
+  }
+
+  if (resolveWildValues(fixedSum, wildCount, target) === null) {
+    return {
+      accepted: false,
+      momentumTriggered: false,
+      unlockedCardIds: [],
       state: state.streak === 0 ? state : { ...state, streak: 0 },
     };
   }
 
   const snapshot = takeSnapshot(state);
+  const selectedSet = new Set(state.selection);
+
+  const unlockedKeyIds = new Set<string>();
+  for (const card of selectedCards) {
+    if (card.kind === 'key' && card.keyId) {
+      unlockedKeyIds.add(card.keyId);
+    }
+  }
+
+  const unlockedCardIds: string[] = [];
+  const maybeUnlock = (card: Card): Card => {
+    if (
+      unlockedKeyIds.size > 0 &&
+      card.kind === 'locked' &&
+      card.keyId &&
+      unlockedKeyIds.has(card.keyId)
+    ) {
+      unlockedCardIds.push(card.id);
+      return { ...card, kind: 'normal' };
+    }
+    return card;
+  };
 
   const nextColumns = state.columns.map((col) => {
-    if (col.length === 0) return col;
-    const last = col[col.length - 1];
-    return selectedSet.has(last.id) ? col.slice(0, -1) : col;
+    const trimmed =
+      col.length > 0 && selectedSet.has(col[col.length - 1].id)
+        ? col.slice(0, -1)
+        : col;
+    return unlockedKeyIds.size > 0 ? trimmed.map(maybeUnlock) : trimmed;
   });
 
-  const nextWaste =
-    state.waste && selectedSet.has(state.waste.id) ? null : state.waste;
+  const nextStock =
+    unlockedKeyIds.size > 0 ? state.stock.map(maybeUnlock) : state.stock;
 
-  const nextFreeCells: [Card | null, Card | null] = [
+  const rawNextWaste =
+    state.waste && selectedSet.has(state.waste.id) ? null : state.waste;
+  const nextWaste = rawNextWaste ? maybeUnlock(rawNextWaste) : null;
+
+  const rawFc0 =
     state.freeCells[0] && selectedSet.has(state.freeCells[0].id)
       ? null
-      : state.freeCells[0],
+      : state.freeCells[0];
+  const rawFc1 =
     state.freeCells[1] && selectedSet.has(state.freeCells[1].id)
       ? null
-      : state.freeCells[1],
+      : state.freeCells[1];
+  const nextFreeCells: [Card | null, Card | null] = [
+    rawFc0 ? maybeUnlock(rawFc0) : null,
+    rawFc1 ? maybeUnlock(rawFc1) : null,
   ];
 
   const rawStreak = state.streak + 1;
@@ -216,7 +374,7 @@ export function submitToTarget(
 
   const cleared = isBoardCleared(
     nextColumns,
-    state.stock,
+    nextStock,
     nextWaste,
     nextFreeCells
   );
@@ -229,9 +387,11 @@ export function submitToTarget(
   return {
     accepted: true,
     momentumTriggered,
+    unlockedCardIds,
     state: {
       ...state,
       columns: nextColumns,
+      stock: nextStock,
       waste: nextWaste,
       freeCells: nextFreeCells,
       selection: [],
@@ -305,7 +465,7 @@ export function parkToFreeCell(
     nextWaste = null;
   }
 
-  if (!parkedCard) {
+  if (!parkedCard || (parkedCard as Card).kind === 'locked') {
     return { state, parked: false };
   }
 
@@ -364,19 +524,34 @@ export function canClearAnyTarget(state: GameState): boolean {
   const n = exposed.length;
   if (n === 0) return false;
 
+  const isWild = (c: Card) => (c.kind === 'wild' ? 1 : 0);
+  const valOf = (c: Card) => (c.kind === 'wild' ? 0 : c.value);
+
   for (let i = 0; i < n; i++) {
-    const s1 = exposed[i].value;
-    if (state.targets.some((t) => satisfiesRule(t, s1))) return true;
+    const s1 = valOf(exposed[i]);
+    const w1 = isWild(exposed[i]);
+    if (state.targets.some((t) => canSatisfyWithWild(s1, w1, t))) return true;
     for (let j = i + 1; j < n; j++) {
-      const s2 = s1 + exposed[j].value;
-      if (state.targets.some((t) => satisfiesRule(t, s2))) return true;
+      const s2 = s1 + valOf(exposed[j]);
+      const w2 = w1 + isWild(exposed[j]);
+      if (state.targets.some((t) => canSatisfyWithWild(s2, w2, t))) return true;
       for (let k = j + 1; k < n; k++) {
-        const s3 = s2 + exposed[k].value;
-        if (state.targets.some((t) => satisfiesRule(t, s3))) return true;
+        const s3 = s2 + valOf(exposed[k]);
+        const w3 = w2 + isWild(exposed[k]);
+        if (state.targets.some((t) => canSatisfyWithWild(s3, w3, t))) {
+          return true;
+        }
       }
     }
   }
   return false;
+}
+
+function encodeCardKey(c: Card): string {
+  if (c.kind === 'wild') return 'W';
+  if (c.kind === 'locked') return `L${c.keyId ?? ''}:${c.value}`;
+  if (c.kind === 'key') return `K${c.keyId ?? ''}:${c.value}`;
+  return String(c.value);
 }
 
 export function isDeadEnd(state: GameState): boolean {
@@ -391,7 +566,7 @@ export function isDeadEnd(state: GameState): boolean {
   const MAX_VISITED = 400;
 
   const stateKey = (s: GameState) =>
-    `${s.columns.map((c) => c.map((x) => x.value).join(',')).join('|')}#${s.stock.map((x) => x.value).join(',')}#${s.waste?.value ?? ''}#${s.freeCells.map((f) => f?.value ?? '').join(',')}`;
+    `${s.columns.map((c) => c.map(encodeCardKey).join(',')).join('|')}#${s.stock.map(encodeCardKey).join(',')}#${s.waste ? encodeCardKey(s.waste) : ''}#${s.freeCells.map((f) => (f ? encodeCardKey(f) : '')).join(',')}`;
 
   visited.add(stateKey(queue[0]));
 
@@ -412,14 +587,20 @@ export function isDeadEnd(state: GameState): boolean {
       }
     }
 
-    // Try parking each column/waste card into first available empty free cell
-    const emptyCellIdx = cur.freeCells[0] === null ? 0 : cur.freeCells[1] === null ? 1 : -1;
+    // Try parking each selectable column/waste card into first available empty free cell
+    const emptyCellIdx =
+      cur.freeCells[0] === null ? 0 : cur.freeCells[1] === null ? 1 : -1;
     if (emptyCellIdx !== -1) {
       const parkCandidates: string[] = [];
       for (const col of cur.columns) {
-        if (col.length > 0) parkCandidates.push(col[col.length - 1].id);
+        if (col.length > 0) {
+          const top = col[col.length - 1];
+          if (top.kind !== 'locked') parkCandidates.push(top.id);
+        }
       }
-      if (cur.waste) parkCandidates.push(cur.waste.id);
+      if (cur.waste && cur.waste.kind !== 'locked') {
+        parkCandidates.push(cur.waste.id);
+      }
 
       for (const id of parkCandidates) {
         const { state: parked, parked: ok } = parkToFreeCell(

@@ -1,5 +1,11 @@
+import { KeyRound, Lock, LockOpen, Star } from 'lucide-react';
+import type { CardKind } from '../../game/types';
+
 export interface CardProps {
   value: number;
+  kind?: CardKind;
+  keyId?: string;
+  justUnlocked?: boolean;
   exposed?: boolean;
   selected?: boolean;
   shaking?: boolean;
@@ -39,6 +45,19 @@ const TIER_STYLES: Record<
     shapeLabel: 'square',
   },
 };
+
+const KEY_GROUP_COLORS: Record<string, string> = {
+  gold: 'var(--md-gold)',
+  mint: 'var(--md-mint)',
+  coral: 'var(--md-coral)',
+};
+
+function getKeyGroupColor(keyId?: string): string {
+  if (keyId && KEY_GROUP_COLORS[keyId]) {
+    return KEY_GROUP_COLORS[keyId];
+  }
+  return 'var(--md-gold)';
+}
 
 function TierShapeMark({ tier }: { tier: CardTier }) {
   const fill = TIER_STYLES[tier].fillVar;
@@ -85,6 +104,9 @@ function TierShapeMark({ tier }: { tier: CardTier }) {
 
 export function Card({
   value,
+  kind = 'normal',
+  keyId,
+  justUnlocked = false,
   exposed = true,
   selected = false,
   shaking = false,
@@ -92,50 +114,121 @@ export function Card({
   onClick,
   className = '',
 }: CardProps) {
+  const isWild = kind === 'wild';
+  const isLocked = kind === 'locked';
+  const isKey = kind === 'key';
+
   const tier = getCardTier(value);
   const styles = TIER_STYLES[tier];
+  const groupColor = getKeyGroupColor(keyId);
 
   const shadowClass = selected
     ? 'shadow-[var(--md-shadow-card-exposed)] ring-[3px] ring-[var(--md-gold)]'
-    : exposed
+    : exposed && !isLocked
       ? 'shadow-[var(--md-shadow-card-exposed)]'
       : 'shadow-[var(--md-shadow-card)]';
 
   const errorRingClass = shaking ? 'ring-[3px] ring-[var(--md-danger)]' : '';
   const hintClass = hinted && !shaking ? 'md-hint-pulse z-20' : '';
 
+  const borderClass = isWild
+    ? 'border-[var(--md-violet)]'
+    : isLocked
+      ? 'border-[var(--md-text-muted)]'
+      : isKey
+        ? 'border-[var(--md-gold)]'
+        : styles.border;
+
+  const badgeBgClass = isWild
+    ? 'bg-[var(--md-violet)] text-[var(--md-text)]'
+    : isLocked
+      ? 'bg-[var(--md-text-muted)] text-[var(--md-ink-on-accent)]'
+      : isKey
+        ? 'bg-[var(--md-gold)] text-[var(--md-ink-on-accent)]'
+        : `${styles.badgeBg} text-[var(--md-ink-on-accent)]`;
+
+  const displayLabel = isWild ? '?' : String(value);
+
   const cardBody = (
     <div
       className={`relative aspect-[3/4] w-full select-none rounded-[var(--md-radius-md)] bg-[var(--md-card-face)] p-[2px] ${shadowClass} ${errorRingClass} ${hintClass} ${shaking ? 'md-shake' : ''}`}
     >
       <div
-        className={`relative flex h-full w-full items-center justify-center rounded-[12px] border-2 ${styles.border}`}
+        className={`relative flex h-full w-full items-center justify-center rounded-[12px] border-2 ${borderClass}`}
       >
         <span className="absolute top-[2px] left-[4px] font-display text-[11px] leading-none font-bold tabular-nums text-[var(--md-ink-on-accent)] min-[375px]:text-xs">
-          {value}
+          {displayLabel}
         </span>
 
+        {isKey && (
+          <span
+            aria-hidden="true"
+            className="absolute top-[3px] right-[3px] h-2 w-2 rounded-full border border-[var(--md-ink-on-accent)]"
+            style={{ backgroundColor: groupColor }}
+          />
+        )}
+
         <span
-          className={`flex min-w-[60%] items-center justify-center rounded-[var(--md-radius-sm)] px-[4px] py-[2px] font-display text-lg leading-none font-bold tabular-nums text-[var(--md-ink-on-accent)] min-[375px]:text-xl sm:text-2xl ${styles.badgeBg}`}
+          className={`flex min-w-[60%] items-center justify-center rounded-[var(--md-radius-sm)] px-[4px] py-[2px] font-display text-lg leading-none font-bold tabular-nums min-[375px]:text-xl sm:text-2xl ${badgeBgClass}`}
         >
-          {value}
+          {displayLabel}
         </span>
 
         <span className="absolute right-[3px] bottom-[3px]">
-          <TierShapeMark tier={tier} />
+          {isWild ? (
+            <Star
+              aria-hidden="true"
+              className="h-3 w-3 fill-[var(--md-violet)] text-[var(--md-ink-on-accent)] min-[375px]:h-3.5 min-[375px]:w-3.5"
+            />
+          ) : isKey ? (
+            <KeyRound
+              aria-hidden="true"
+              className="h-3 w-3 text-[var(--md-ink-on-accent)] min-[375px]:h-3.5 min-[375px]:w-3.5"
+            />
+          ) : (
+            <TierShapeMark tier={tier} />
+          )}
         </span>
       </div>
 
-      {!exposed && (
+      {(!exposed || isLocked) && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 rounded-[var(--md-radius-md)] bg-[var(--md-card-dim)]"
         />
       )}
+
+      {isLocked && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-end justify-center pb-[6px]"
+        >
+          <span
+            className="flex items-center justify-center rounded-full border border-[var(--md-ink-on-accent)] bg-[var(--md-backdrop)] p-[3px] shadow-[var(--md-shadow-card)]"
+            style={{ borderColor: groupColor }}
+          >
+            <Lock className="h-3 w-3 text-[var(--md-text)] min-[375px]:h-3.5 min-[375px]:w-3.5" />
+          </span>
+        </div>
+      )}
+
+      {justUnlocked && !isLocked && (
+        <div
+          aria-hidden="true"
+          className="md-lock-unlock pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+        >
+          <span
+            className="flex items-center justify-center rounded-full border-2 bg-[var(--md-backdrop)] p-[4px] shadow-[var(--md-shadow-card)]"
+            style={{ borderColor: groupColor }}
+          >
+            <LockOpen className="h-4 w-4 text-[var(--md-gold)]" />
+          </span>
+        </div>
+      )}
     </div>
   );
 
-  if (exposed && onClick) {
+  if (exposed && !isLocked && onClick) {
     const selectedTransform = selected
       ? '-translate-y-2 scale-105'
       : 'translate-y-0 scale-100 hover:-translate-y-0.5';
@@ -145,7 +238,13 @@ export function Card({
         type="button"
         onClick={onClick}
         aria-pressed={selected}
-        aria-label={`Card ${value}, ${tier} ${styles.shapeLabel}, exposed${selected ? ', selected' : ''}`}
+        aria-label={
+          isWild
+            ? `Wild card, star, exposed${selected ? ', selected' : ''}`
+            : isKey
+              ? `Key card ${value}, ${keyId ?? 'gold'} group, exposed${selected ? ', selected' : ''}`
+              : `Card ${value}, ${tier} ${styles.shapeLabel}, exposed${selected ? ', selected' : ''}`
+        }
         className={`block w-full cursor-pointer rounded-[var(--md-radius-md)] transition-transform duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] motion-reduce:transition-none ${selectedTransform} ${className}`}
       >
         {cardBody}
@@ -155,8 +254,17 @@ export function Card({
 
   return (
     <div
-      aria-label={`Card ${value}, ${tier} ${styles.shapeLabel}${exposed ? ', exposed' : ', covered'}`}
-      className={`w-full ${className}`}
+      aria-disabled={isLocked || undefined}
+      aria-label={
+        isLocked
+          ? `Locked card ${value}, ${keyId ?? 'gold'} lock`
+          : isWild
+            ? `Wild card, star${exposed ? ', exposed' : ', covered'}`
+            : isKey
+              ? `Key card ${value}, ${keyId ?? 'gold'} group${exposed ? ', exposed' : ', covered'}`
+              : `Card ${value}, ${tier} ${styles.shapeLabel}${exposed ? ', exposed' : ', covered'}`
+      }
+      className={`w-full ${isLocked && exposed ? 'cursor-not-allowed' : ''} ${className}`}
     >
       {cardBody}
     </div>

@@ -24,6 +24,7 @@ function GameBoard({ onBack }: GameScreenProps) {
     presetId,
     solverMeta,
     selectedSum,
+    selectedWildCount,
     canPark,
     deadEnd,
     stars,
@@ -33,6 +34,7 @@ function GameBoard({ onBack }: GameScreenProps) {
     momentumNoticeNonce,
     activeHint,
     hintDeadEndNotice,
+    unlockedCardIds,
     wasteFlipKey,
     toggleCard,
     submitToTarget,
@@ -65,7 +67,16 @@ function GameBoard({ onBack }: GameScreenProps) {
 
   const hasSelection = state.selection.length > 0;
   const rejectedCardIds = new Set(rejection?.cardIds ?? []);
+  const unlockedCardIdSet = new Set(unlockedCardIds);
   const canRewind = !state.rewindUsed && state.history.length > 0;
+
+  const wildLabel = selectedWildCount > 1 ? `${selectedWildCount}×?` : '?';
+  const sumDisplay =
+    selectedWildCount > 0
+      ? selectedSum > 0
+        ? `${selectedSum} + ${wildLabel}`
+        : wildLabel
+      : String(selectedSum);
 
   const hintedCardIds = new Set<string>(
     activeHint?.move.type === 'clear'
@@ -202,7 +213,7 @@ function GameBoard({ onBack }: GameScreenProps) {
                 Sum
               </span>
               <span className="font-display text-base leading-none font-bold tabular-nums text-[var(--md-gold)]">
-                {selectedSum}
+                {sumDisplay}
               </span>
             </div>
           ) : (
@@ -275,6 +286,9 @@ function GameBoard({ onBack }: GameScreenProps) {
                       >
                         <Card
                           value={card.value}
+                          kind={card.kind}
+                          keyId={card.keyId}
+                          justUnlocked={unlockedCardIdSet.has(card.id)}
                           exposed
                           selected={isSelected}
                           shaking={isShaking}
@@ -289,7 +303,13 @@ function GameBoard({ onBack }: GameScreenProps) {
                       key={card.id}
                       className="relative h-[16px] w-full overflow-visible min-[375px]:h-[18px]"
                     >
-                      <Card value={card.value} exposed={false} />
+                      <Card
+                        value={card.value}
+                        kind={card.kind}
+                        keyId={card.keyId}
+                        justUnlocked={unlockedCardIdSet.has(card.id)}
+                        exposed={false}
+                      />
                     </div>
                   );
                 })
@@ -340,6 +360,9 @@ function GameBoard({ onBack }: GameScreenProps) {
               >
                 <Card
                   value={state.waste.value}
+                  kind={state.waste.kind}
+                  keyId={state.waste.keyId}
+                  justUnlocked={unlockedCardIdSet.has(state.waste.id)}
                   exposed
                   selected={state.selection.includes(state.waste.id)}
                   shaking={rejectedCardIds.has(state.waste.id)}
@@ -373,6 +396,9 @@ function GameBoard({ onBack }: GameScreenProps) {
                 {cellCard ? (
                   <Card
                     value={cellCard.value}
+                    kind={cellCard.kind}
+                    keyId={cellCard.keyId}
+                    justUnlocked={unlockedCardIdSet.has(cellCard.id)}
                     exposed
                     selected={state.selection.includes(cellCard.id)}
                     shaking={rejectedCardIds.has(cellCard.id)}

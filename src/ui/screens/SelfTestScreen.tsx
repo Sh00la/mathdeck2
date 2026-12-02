@@ -11,6 +11,7 @@ import {
   drawFromStock,
   isCardExposed,
   parkToFreeCell,
+  resolveWildValues,
   rewindMoves,
   satisfiesRule,
   selectCard,
@@ -358,7 +359,109 @@ function runSelfTests(): TestCaseResult[] {
     `unsolvable=${String(unsolvableRes.solvable)}, limited=${String(limitedRes.solvable)}`
   );
 
-  // 20-22. Generate 50 levels per preset (seeds 1..50)
+  // 21. Wild card picks smallest working value (1..13) and clears via submitToTarget
+  const wildMinBetween = resolveWildValues(4, 1, { type: 'BETWEEN', min: 8, max: 12 });
+  const wildMinPrime = resolveWildValues(0, 1, { type: 'PRIME' });
+  const wildSumEq = resolveWildValues(5, 1, { type: 'SUM_EQ', value: 10 });
+  const wildImpossible = resolveWildValues(12, 1, { type: 'LESS_THAN', value: 10 });
+  const wildState: GameState = {
+    ...baseState,
+    columns: [
+      [{ id: 'w1', value: 1, kind: 'wild' }],
+      [{ id: 'n4', value: 4 }],
+      [],
+      [],
+      [],
+      [],
+    ],
+    stock: [],
+    waste: null,
+    freeCells: [null, null],
+    targets: [{ type: 'BETWEEN', min: 8, max: 12 }],
+  };
+  const wildCleared = submitToTarget(
+    selectCard(selectCard(wildState, 'w1'), 'n4'),
+    0
+  );
+  const wildSolveRes = solve(wildState);
+  check(
+    'Wild picks smallest working value (1..13) and solver resolves Wild',
+    wildMinBetween?.[0] === 4 &&
+      wildMinPrime?.[0] === 2 &&
+      wildSumEq?.[0] === 5 &&
+      wildImpossible === null &&
+      wildCleared.accepted &&
+      wildCleared.state.status === 'won' &&
+      wildSolveRes.solvable === true &&
+      wildSolveRes.parMoves === 1,
+    `between=${wildMinBetween?.[0]}, prime=${wildMinPrime?.[0]}, sumEq=${wildSumEq?.[0]}, par=${wildSolveRes.parMoves}`
+  );
+
+  // 22. Locked card cannot be selected/parked until its matching Key clears
+  const lockKeyState: GameState = {
+    ...baseState,
+    columns: [
+      [{ id: 'k-gold', value: 6, kind: 'key', keyId: 'gold' }],
+      [{ id: 'k-mint', value: 3, kind: 'key', keyId: 'mint' }],
+      [{ id: 'l-gold', value: 4, kind: 'locked', keyId: 'gold' }],
+      [{ id: 'l-mint', value: 7, kind: 'locked', keyId: 'mint' }],
+      [],
+      [],
+    ],
+    stock: [],
+    waste: null,
+    freeCells: [null, null],
+    targets: [{ type: 'GREATER_THAN', value: 2 }],
+  };
+  const trySelectLocked = selectCard(lockKeyState, 'l-gold');
+  const tryParkLocked = parkToFreeCell({ ...lockKeyState, selection: ['l-gold'] }, 0);
+  const clearMintKey = submitToTarget(selectCard(lockKeyState, 'k-mint'), 0);
+  const stillLockedGold = selectCard(clearMintKey.state, 'l-gold');
+  const clearGoldKey = submitToTarget(selectCard(clearMintKey.state, 'k-gold'), 0);
+  const unlockedGoldSelectable = selectCard(clearGoldKey.state, 'l-gold');
+  const lockSolverRes = solve(lockKeyState);
+  check(
+    'Locked card cannot be selected/parked until its matching Key clears',
+    trySelectLocked.selection.length === 0 &&
+      !tryParkLocked.parked &&
+      clearMintKey.accepted &&
+      clearMintKey.unlockedCardIds.includes('l-mint') &&
+      stillLockedGold.selection.length === 0 &&
+      clearGoldKey.accepted &&
+      clearGoldKey.unlockedCardIds.includes('l-gold') &&
+      unlockedGoldSelectable.selection.includes('l-gold') &&
+      lockSolverRes.solvable === true,
+    `unlockedOnMint=${clearMintKey.unlockedCardIds.join(',')}, unlockedOnGold=${clearGoldKey.unlockedCardIds.join(',')}, solverSolvable=${lockSolverRes.solvable}`
+  );
+
+  // 23. New v2 Target rules accept/reject accurately and format short labels
+  const rBetween = { type: 'BETWEEN', min: 8, max: 12 } as const;
+  const rGt = { type: 'GREATER_THAN', value: 10 } as const;
+  const rLt = { type: 'LESS_THAN', value: 7 } as const;
+  const rDiv = { type: 'DIVISOR_OF', value: 24 } as const;
+  const rAlg = { type: 'ALGEBRA', offset: 3, rhs: 10 } as const; // x = 7
+  const v2RulesPass =
+    satisfiesRule(rBetween, 8) &&
+    satisfiesRule(rBetween, 12) &&
+    !satisfiesRule(rBetween, 7) &&
+    !satisfiesRule(rBetween, 13) &&
+    satisfiesRule(rGt, 11) &&
+    !satisfiesRule(rGt, 10) &&
+    satisfiesRule(rLt, 6) &&
+    !satisfiesRule(rLt, 7) &&
+    satisfiesRule(rDiv, 6) &&
+    satisfiesRule(rDiv, 8) &&
+    !satisfiesRule(rDiv, 5) &&
+    satisfiesRule(rAlg, 7) &&
+    !satisfiesRule(rAlg, 10) &&
+    describeRule(rBetween) === '8–12' &&
+    describeRule(rGt) === '> 10' &&
+    describeRule(rLt) === '< 7' &&
+    describeRule(rDiv) === 'divides 24' &&
+    describeRule(rAlg) === 'x + 3 = 10';
+  check('v2 rules (BETWEEN, GREATER_THAN, LESS_THAN, DIVISOR_OF, ALGEBRA) work', v2RulesPass);
+
+  // 24-26. Generate 50 levels per preset (seeds 1..50)
   for (const presetId of ['easy', 'medium', 'hard'] as DifficultyId[]) {
     const preset = DIFFICULTY_PRESETS[presetId];
     let allSolvable = true;
@@ -367,6 +470,7 @@ function runSelfTests(): TestCaseResult[] {
     let totalSolverMs = 0;
     let minPar = Infinity;
     let maxPar = 0;
+    let specialsSeen = 0;
 
     for (let s = 1; s <= 50; s++) {
       const t0 = performance.now();
@@ -385,6 +489,13 @@ function runSelfTests(): TestCaseResult[] {
       if (g1.par < minPar) minPar = g1.par;
       if (g1.par > maxPar) maxPar = g1.par;
 
+      const cards = [
+        ...g1.state.columns.flat(),
+        ...g1.state.stock,
+        ...(g1.state.waste ? [g1.state.waste] : []),
+      ];
+      specialsSeen += cards.filter((c) => c.kind && c.kind !== 'normal').length;
+
       // Verify determinism on representative seeds (all 50 on easy/medium, 10 on hard to avoid double-running 50)
       if (presetId !== 'hard' || s <= 10) {
         const g2 = generateLevel(s, preset);
@@ -395,10 +506,15 @@ function runSelfTests(): TestCaseResult[] {
     }
 
     const avgSolverMs = totalSolverMs / 50;
+    const expectsSpecials =
+      preset.specialCards?.allowWild || preset.specialCards?.allowLockedAndKey;
     check(
       `${preset.label}: 50 levels (seeds 1..50) solvable, deterministic, < 3s each`,
-      allSolvable && allDeterministic && maxGenMs < 3000,
-      `avgSolver=${avgSolverMs.toFixed(2)} ms, maxGen=${maxGenMs.toFixed(1)} ms, par=${minPar}..${maxPar}, slack=${preset.slack}`
+      allSolvable &&
+        allDeterministic &&
+        maxGenMs < 3000 &&
+        (!expectsSpecials || specialsSeen > 0),
+      `avgSolver=${avgSolverMs.toFixed(2)} ms, maxGen=${maxGenMs.toFixed(1)} ms, par=${minPar}..${maxPar}, specials=${specialsSeen}`
     );
   }
 

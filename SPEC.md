@@ -12,3 +12,16 @@
 10. Momentum: 3 successful clears in a row grants +1 move and resets the streak. A rejected submit resets the streak. Drawing or parking does not.
 11. Dead end: when no clear is possible and no draw or park can create one, show "No moves left" and offer one free Rewind (undo the last 5 moves) per level.
 12. Fair-Play Pledge: no ads during a level; every level is beatable without boosters.
+
+## Special cards and rules v2
+
+13. Wild card (violet, star mark, shows "?"): when selected and submitted, it takes any integer value from 1 to 13 that makes the sum satisfy the chosen Target. If several values work, the game picks the smallest.
+14. Locked card (grey with a padlock): shows its numeral value, cannot be selected or parked while locked, and unlocks when the Key card with the matching key id / colour group is cleared.
+15. Key card (gold, key mark, value 1 to 13): behaves as a normal number card when cleared; clearing it unlocks all Locked cards across the board, stock, waste, and free cells that share its key id.
+16. Target rules v2:
+    - BETWEEN a b (label "a–b"): sum S satisfies a <= S <= b.
+    - GREATER_THAN n (label "> n"): sum S satisfies S > n.
+    - LESS_THAN n (label "< n"): sum S satisfies 0 < S < n.
+    - DIVISOR_OF n (label "divides n"): sum S > 0 divides n evenly (n % S === 0).
+    - ALGEBRA (label e.g. "x + 3 = 10"): displays the equation while the logic checks the solved sum S = rhs - offset.
+

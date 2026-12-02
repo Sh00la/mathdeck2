@@ -1,5 +1,8 @@
 // Pure UI-free optimal solver for Mathdeck (A* with admissible heuristic & transposition table)
-import { isDeadEnd as isDrawParkDeadEnd, satisfiesRule } from './rules';
+import {
+  canSatisfyWithWild,
+  isDeadEnd as isDrawParkDeadEnd,
+} from './rules';
 import type { Card, GameState, TargetRule } from './types';
 
 export type Solvability = boolean | 'unknown';
@@ -113,23 +116,30 @@ class MinHeap {
   }
 }
 
+function encodeCardKey(c: Card): string {
+  if (c.kind === 'wild') return 'W';
+  if (c.kind === 'locked') return `L${c.keyId ?? ''}:${c.value}`;
+  if (c.kind === 'key') return `K${c.keyId ?? ''}:${c.value}`;
+  return String(c.value);
+}
+
 function canonicalKey(state: SearchState): string {
-  // Columns are order-independent stacks; sorting non-empty column value sequences
+  // Columns are order-independent stacks; sorting non-empty column card sequences
   // deduplicates symmetric boards safely while preserving stack order within each column.
   const colKeys: string[] = [];
   for (let i = 0; i < state.columns.length; i++) {
     const col = state.columns[i];
     if (col.length > 0) {
-      colKeys.push(col.map((c) => c.value).join(','));
+      colKeys.push(col.map(encodeCardKey).join(','));
     }
   }
   colKeys.sort();
 
-  const stockKey = state.stock.map((c) => c.value).join(',');
-  const wasteKey = state.waste ? String(state.waste.value) : '';
+  const stockKey = state.stock.map(encodeCardKey).join(',');
+  const wasteKey = state.waste ? encodeCardKey(state.waste) : '';
 
-  const fc0 = state.freeCells[0]?.value ?? 0;
-  const fc1 = state.freeCells[1]?.value ?? 0;
+  const fc0 = state.freeCells[0] ? encodeCardKey(state.freeCells[0]) : '';
+  const fc1 = state.freeCells[1] ? encodeCardKey(state.freeCells[1]) : '';
   const fcKey = fc0 <= fc1 ? `${fc0},${fc1}` : `${fc1},${fc0}`;
 
   return `${colKeys.join('|')}#${stockKey}#${wasteKey}#${fcKey}`;
@@ -140,9 +150,13 @@ function heuristic(state: SearchState): number {
   return Math.ceil(state.totalCards / 3) + state.stock.length;
 }
 
-function findMatchingTargetIndex(targets: TargetRule[], sum: number): number {
+function findMatchingTargetIndex(
+  targets: TargetRule[],
+  fixedSum: number,
+  wildCount: number
+): number {
   for (let i = 0; i < targets.length; i++) {
-    if (satisfiesRule(targets[i], sum)) return i;
+    if (canSatisfyWithWild(fixedSum, wildCount, targets[i])) return i;
   }
   return -1;
 }
@@ -158,15 +172,18 @@ function getExposedRefs(state: SearchState): ExposedRef[] {
   for (let i = 0; i < state.columns.length; i++) {
     const col = state.columns[i];
     if (col.length > 0) {
-      refs.push({ card: col[col.length - 1], zone: 'col', index: i });
+      const top = col[col.length - 1];
+      if (top.kind !== 'locked') {
+        refs.push({ card: top, zone: 'col', index: i });
+      }
     }
   }
-  if (state.waste) {
+  if (state.waste && state.waste.kind !== 'locked') {
     refs.push({ card: state.waste, zone: 'waste', index: 0 });
   }
   for (let i = 0; i < 2; i++) {
     const cell = state.freeCells[i];
-    if (cell) {
+    if (cell && cell.kind !== 'locked') {
       refs.push({ card: cell, zone: 'fc', index: i });
     }
   }
@@ -175,12 +192,17 @@ function getExposedRefs(state: SearchState): ExposedRef[] {
 
 function applyClear(state: SearchState, chosen: ExposedRef[]): SearchState {
   const nextColumns = state.columns.slice();
+  let nextStock = state.stock;
   let nextWaste = state.waste;
   let fc0 = state.freeCells[0];
   let fc1 = state.freeCells[1];
 
+  const unlockedKeyIds = new Set<string>();
   for (let i = 0; i < chosen.length; i++) {
     const ref = chosen[i];
+    if (ref.card.kind === 'key' && ref.card.keyId) {
+      unlockedKeyIds.add(ref.card.keyId);
+    }
     if (ref.zone === 'col') {
       nextColumns[ref.index] = nextColumns[ref.index].slice(0, -1);
     } else if (ref.zone === 'waste') {
@@ -192,9 +214,29 @@ function applyClear(state: SearchState, chosen: ExposedRef[]): SearchState {
     }
   }
 
+  if (unlockedKeyIds.size > 0) {
+    const maybeUnlock = (c: Card): Card =>
+      c.kind === 'locked' && c.keyId && unlockedKeyIds.has(c.keyId)
+        ? { ...c, kind: 'normal' }
+        : c;
+
+    for (let i = 0; i < nextColumns.length; i++) {
+      const col = nextColumns[i];
+      if (col.some((c) => c.kind === 'locked' && c.keyId && unlockedKeyIds.has(c.keyId))) {
+        nextColumns[i] = col.map(maybeUnlock);
+      }
+    }
+    if (nextStock.some((c) => c.kind === 'locked' && c.keyId && unlockedKeyIds.has(c.keyId))) {
+      nextStock = nextStock.map(maybeUnlock);
+    }
+    if (nextWaste) nextWaste = maybeUnlock(nextWaste);
+    if (fc0) fc0 = maybeUnlock(fc0);
+    if (fc1) fc1 = maybeUnlock(fc1);
+  }
+
   return {
     columns: nextColumns,
-    stock: state.stock,
+    stock: nextStock,
     waste: nextWaste,
     freeCells: [fc0, fc1],
     totalCards: state.totalCards - chosen.length,
@@ -325,10 +367,12 @@ export function solve(
     const exposed = getExposedRefs(curNode.state);
     const expLen = exposed.length;
 
-    // 1. Clear moves (1, 2, or 3 exposed cards)
+    // 1. Clear moves (1, 2, or 3 exposed selectable cards)
     for (let i = 0; i < expLen; i++) {
       const r1 = exposed[i];
-      const t1 = findMatchingTargetIndex(level.targets, r1.card.value);
+      const v1 = r1.card.kind === 'wild' ? 0 : r1.card.value;
+      const w1 = r1.card.kind === 'wild' ? 1 : 0;
+      const t1 = findMatchingTargetIndex(level.targets, v1, w1);
       if (t1 !== -1) {
         const nextState = applyClear(curNode.state, [r1]);
         enqueue(nextState, {
@@ -340,8 +384,9 @@ export function solve(
 
       for (let j = i + 1; j < expLen; j++) {
         const r2 = exposed[j];
-        const sum2 = r1.card.value + r2.card.value;
-        const t2 = findMatchingTargetIndex(level.targets, sum2);
+        const v2 = v1 + (r2.card.kind === 'wild' ? 0 : r2.card.value);
+        const w2 = w1 + (r2.card.kind === 'wild' ? 1 : 0);
+        const t2 = findMatchingTargetIndex(level.targets, v2, w2);
         if (t2 !== -1) {
           const nextState = applyClear(curNode.state, [r1, r2]);
           enqueue(nextState, {
@@ -353,8 +398,9 @@ export function solve(
 
         for (let k = j + 1; k < expLen; k++) {
           const r3 = exposed[k];
-          const sum3 = sum2 + r3.card.value;
-          const t3 = findMatchingTargetIndex(level.targets, sum3);
+          const v3 = v2 + (r3.card.kind === 'wild' ? 0 : r3.card.value);
+          const w3 = w2 + (r3.card.kind === 'wild' ? 1 : 0);
+          const t3 = findMatchingTargetIndex(level.targets, v3, w3);
           if (t3 !== -1) {
             const nextState = applyClear(curNode.state, [r1, r2, r3]);
             enqueue(nextState, {
