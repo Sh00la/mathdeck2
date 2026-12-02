@@ -6,11 +6,21 @@
 import { useState } from 'react';
 import { HomeScreen } from './ui/screens/HomeScreen';
 import { GameScreen } from './ui/screens/GameScreen';
+import { SelfTestScreen } from './ui/screens/SelfTestScreen';
 
 type Screen = 'home' | 'game';
 
+function isSelfTestMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('selftest') === '1';
+}
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home');
+
+  if (isSelfTestMode()) {
+    return <SelfTestScreen />;
+  }
 
   return (
     <div className="md-bg-gradient relative min-h-dvh w-full overflow-x-hidden text-[var(--md-text)] flex justify-center">

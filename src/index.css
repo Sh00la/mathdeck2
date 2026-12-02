@@ -80,10 +80,92 @@
   text-shadow: var(--md-shadow-logo);
 }
 
+@keyframes mdShake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-6px, 0, 0);
+  }
+  40% {
+    transform: translate3d(6px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(4px, 0, 0);
+  }
+}
+
+.md-shake {
+  animation: mdShake 300ms ease-in-out;
+}
+
+@keyframes mdCardFlip {
+  0% {
+    transform: perspective(400px) rotateY(90deg) scale(0.95);
+    opacity: 0.7;
+  }
+  100% {
+    transform: perspective(400px) rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+.md-card-flip {
+  animation: mdCardFlip 220ms ease-out;
+}
+
+@keyframes mdHintPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px var(--md-mint), 0 0 12px var(--md-mint);
+  }
+  50% {
+    box-shadow: 0 0 0 5px var(--md-mint), 0 0 22px var(--md-mint);
+  }
+}
+
+.md-hint-pulse {
+  animation: mdHintPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes mdMomentumBadge {
+  0% {
+    transform: translate3d(0, 6px, 0) scale(0.88);
+    opacity: 0;
+  }
+  18% {
+    transform: translate3d(0, 0, 0) scale(1.06);
+    opacity: 1;
+  }
+  80% {
+    transform: translate3d(0, -4px, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -10px, 0) scale(0.96);
+    opacity: 0;
+  }
+}
+
+.md-momentum-badge {
+  animation: mdMomentumBadge 1600ms ease-out forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .md-ambient-a,
   .md-ambient-b,
-  .md-logo-float {
+  .md-logo-float,
+  .md-shake,
+  .md-card-flip,
+  .md-momentum-badge {
     animation: none;
+  }
+  .md-hint-pulse {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--md-mint), 0 0 12px var(--md-mint);
   }
 }

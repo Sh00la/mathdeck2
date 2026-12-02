@@ -1,6 +1,10 @@
 export interface CardProps {
   value: number;
   exposed?: boolean;
+  selected?: boolean;
+  shaking?: boolean;
+  hinted?: boolean;
+  onClick?: () => void;
   className?: string;
 }
 
@@ -79,17 +83,30 @@ function TierShapeMark({ tier }: { tier: CardTier }) {
   );
 }
 
-export function Card({ value, exposed = true, className = '' }: CardProps) {
+export function Card({
+  value,
+  exposed = true,
+  selected = false,
+  shaking = false,
+  hinted = false,
+  onClick,
+  className = '',
+}: CardProps) {
   const tier = getCardTier(value);
   const styles = TIER_STYLES[tier];
-  const shadowClass = exposed
-    ? 'shadow-[var(--md-shadow-card-exposed)]'
-    : 'shadow-[var(--md-shadow-card)]';
 
-  return (
+  const shadowClass = selected
+    ? 'shadow-[var(--md-shadow-card-exposed)] ring-[3px] ring-[var(--md-gold)]'
+    : exposed
+      ? 'shadow-[var(--md-shadow-card-exposed)]'
+      : 'shadow-[var(--md-shadow-card)]';
+
+  const errorRingClass = shaking ? 'ring-[3px] ring-[var(--md-danger)]' : '';
+  const hintClass = hinted && !shaking ? 'md-hint-pulse z-20' : '';
+
+  const cardBody = (
     <div
-      aria-label={`Card ${value}, ${tier} ${styles.shapeLabel}${exposed ? ', exposed' : ', covered'}`}
-      className={`relative aspect-[3/4] w-full select-none rounded-[var(--md-radius-md)] bg-[var(--md-card-face)] p-[2px] ${shadowClass} ${className}`}
+      className={`relative aspect-[3/4] w-full select-none rounded-[var(--md-radius-md)] bg-[var(--md-card-face)] p-[2px] ${shadowClass} ${errorRingClass} ${hintClass} ${shaking ? 'md-shake' : ''}`}
     >
       <div
         className={`relative flex h-full w-full items-center justify-center rounded-[12px] border-2 ${styles.border}`}
@@ -115,6 +132,33 @@ export function Card({ value, exposed = true, className = '' }: CardProps) {
           className="pointer-events-none absolute inset-0 rounded-[var(--md-radius-md)] bg-[var(--md-card-dim)]"
         />
       )}
+    </div>
+  );
+
+  if (exposed && onClick) {
+    const selectedTransform = selected
+      ? '-translate-y-2 scale-105'
+      : 'translate-y-0 scale-100 hover:-translate-y-0.5';
+
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={selected}
+        aria-label={`Card ${value}, ${tier} ${styles.shapeLabel}, exposed${selected ? ', selected' : ''}`}
+        className={`block w-full cursor-pointer rounded-[var(--md-radius-md)] transition-transform duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] motion-reduce:transition-none ${selectedTransform} ${className}`}
+      >
+        {cardBody}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      aria-label={`Card ${value}, ${tier} ${styles.shapeLabel}${exposed ? ', exposed' : ', covered'}`}
+      className={`w-full ${className}`}
+    >
+      {cardBody}
     </div>
   );
 }
