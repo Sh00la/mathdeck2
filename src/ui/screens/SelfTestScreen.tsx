@@ -1,3 +1,6 @@
+import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import {
   DIFFICULTY_PRESETS,
   generateLevel,
@@ -19,6 +22,8 @@ import {
 } from '../../game/rules';
 import { detectDeadEnd, getOptimalHint, solve } from '../../game/solver';
 import type { GameState } from '../../game/types';
+import { GameProvider, useGame } from '../../state/gameStore';
+import { GameBoard } from './GameScreen';
 
 interface TestCaseResult {
   name: string;
@@ -481,7 +486,9 @@ function runSelfTests(): TestCaseResult[] {
 
       if (
         g1.solverResult.solvable !== true ||
+        g1.solverResult.parMoves === null ||
         g1.par <= 0 ||
+        g1.par !== g1.solverResult.parMoves ||
         g1.state.movesLeft !== g1.par + preset.slack
       ) {
         allSolvable = false;
@@ -509,7 +516,7 @@ function runSelfTests(): TestCaseResult[] {
     const expectsSpecials =
       preset.specialCards?.allowWild || preset.specialCards?.allowLockedAndKey;
     check(
-      `${preset.label}: 50 levels (seeds 1..50) solvable, deterministic, < 3s each`,
+      `${preset.label}: 50 levels (seeds 1..50) solvable===true, par===parMoves, deterministic`,
       allSolvable &&
         allDeterministic &&
         maxGenMs < 3000 &&
@@ -521,8 +528,103 @@ function runSelfTests(): TestCaseResult[] {
   return results;
 }
 
+function runDeadEndEscapeDomTest(): TestCaseResult {
+  const base = createSampleLevelState();
+  const deadPreMove: GameState = {
+    ...base,
+    columns: [[{ id: 'd1', value: 2 }], [], [], [], [], []],
+    stock: [{ id: 'd2', value: 4 }],
+    waste: null,
+    freeCells: [null, null],
+    targets: [{ type: 'ODD' }],
+    movesLeft: 5,
+  };
+  const deadWithHistory = drawFromStock(deadPreMove);
+
+  const container = document.createElement('div');
+  container.style.display = 'none';
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  let latestState: GameState | null = null;
+  function StateProbe() {
+    const { state } = useGame();
+    latestState = state;
+    return null;
+  }
+
+  const serializeBoard = (s: GameState) =>
+    JSON.stringify({
+      columns: s.columns,
+      stock: s.stock,
+      waste: s.waste,
+      freeCells: s.freeCells,
+      movesLeft: s.movesLeft,
+      movesUsed: s.movesUsed,
+      streak: s.streak,
+    });
+
+  try {
+    flushSync(() => {
+      root.render(
+        <GameProvider initialGame={deadWithHistory}>
+          <StateProbe />
+          <GameBoard onBack={() => {}} />
+        </GameProvider>
+      );
+    });
+
+    const modalShown =
+      container.textContent?.includes('No winning path from here') ?? false;
+    const beforeState = latestState as GameState | null;
+    const beforeJson = beforeState ? serializeBoard(beforeState) : '';
+
+    flushSync(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+
+    const backdrop = container.querySelector('[aria-hidden="true"].fixed.inset-0');
+    if (backdrop instanceof HTMLElement) {
+      flushSync(() => {
+        backdrop.click();
+      });
+    }
+
+    const afterState = latestState as GameState | null;
+    const afterJson = afterState ? serializeBoard(afterState) : '';
+    const stillOpen =
+      container.textContent?.includes('No winning path from here') ?? false;
+
+    const passed =
+      modalShown &&
+      stillOpen &&
+      beforeState !== null &&
+      afterState !== null &&
+      afterState.rewindUsed === false &&
+      afterJson === beforeJson;
+
+    return {
+      name: 'Dead-end modal + Esc / backdrop tap leaves rewindUsed false and board unchanged',
+      passed,
+      detail: `modalShown=${modalShown}, stillOpen=${stillOpen}, rewindUsed=${String(afterState?.rewindUsed)}, boardUnchanged=${afterJson === beforeJson}`,
+    };
+  } finally {
+    root.unmount();
+    container.remove();
+  }
+}
+
 export function SelfTestScreen() {
-  const results = runSelfTests();
+  const syncResults = useMemo(() => runSelfTests(), []);
+  const [domResult, setDomResult] = useState<TestCaseResult | null>(null);
+
+  useEffect(() => {
+    setDomResult(runDeadEndEscapeDomTest());
+  }, []);
+
+  const results = domResult ? [...syncResults, domResult] : syncResults;
   const passedCount = results.filter((r) => r.passed).length;
   const allPassed = passedCount === results.length;
 

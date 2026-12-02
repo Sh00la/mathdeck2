@@ -11,6 +11,7 @@ export interface CardProps {
   shaking?: boolean;
   hinted?: boolean;
   onClick?: () => void;
+  compactNarrow?: boolean;
   className?: string;
 }
 
@@ -112,6 +113,7 @@ export function Card({
   shaking = false,
   hinted = false,
   onClick,
+  compactNarrow = false,
   className = '',
 }: CardProps) {
   const isWild = kind === 'wild';
@@ -154,9 +156,17 @@ export function Card({
       className={`relative aspect-[3/4] w-full select-none rounded-[var(--md-radius-md)] bg-[var(--md-card-face)] p-[2px] ${shadowClass} ${errorRingClass} ${hintClass} ${shaking ? 'md-shake' : ''}`}
     >
       <div
-        className={`relative flex h-full w-full items-center justify-center rounded-[12px] border-2 ${borderClass}`}
+        className={`relative flex h-full w-full items-center justify-center border-2 ${borderClass} ${
+          compactNarrow ? 'rounded-[10px] min-[360px]:rounded-[12px]' : 'rounded-[12px]'
+        }`}
       >
-        <span className="absolute top-[2px] left-[4px] font-display text-[11px] leading-none font-bold tabular-nums text-[var(--md-ink-on-accent)] min-[375px]:text-xs">
+        <span
+          className={`absolute leading-none font-bold tabular-nums text-[var(--md-ink-on-accent)] font-display ${
+            compactNarrow
+              ? 'top-[2px] left-[3px] text-[9px] min-[360px]:left-[4px] min-[360px]:text-[11px] min-[375px]:text-xs'
+              : 'top-[2px] left-[4px] text-[11px] min-[375px]:text-xs'
+          }`}
+        >
           {displayLabel}
         </span>
 
@@ -169,7 +179,11 @@ export function Card({
         )}
 
         <span
-          className={`flex min-w-[60%] items-center justify-center rounded-[var(--md-radius-sm)] px-[4px] py-[2px] font-display text-lg leading-none font-bold tabular-nums min-[375px]:text-xl sm:text-2xl ${badgeBgClass}`}
+          className={`flex min-w-[60%] items-center justify-center rounded-[var(--md-radius-sm)] font-display leading-none font-bold tabular-nums ${
+            compactNarrow
+              ? 'px-[2px] py-[1px] text-sm min-[360px]:px-[4px] min-[360px]:py-[2px] min-[360px]:text-lg min-[375px]:text-xl sm:text-2xl'
+              : 'px-[4px] py-[2px] text-lg min-[375px]:text-xl sm:text-2xl'
+          } ${badgeBgClass}`}
         >
           {displayLabel}
         </span>

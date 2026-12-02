@@ -70,6 +70,7 @@ interface StoreState {
   activeHint: ActiveHint | null;
   hintDeadEndNotice: boolean;
   unlockedFeedback: UnlockedFeedback | null;
+  generationError: string | null;
   wasteFlipKey: number;
 }
 
@@ -91,33 +92,97 @@ type GameAction =
   | { type: 'RESET_LEVEL' }
   | { type: 'REGENERATE_LEVEL'; seed: number; presetId: DifficultyId };
 
+const EMPTY_ERROR_GAME_STATE: GameState = {
+  levelNumber: 1,
+  columns: [[], [], [], [], [], []],
+  stock: [],
+  waste: null,
+  freeCells: [null, null],
+  selection: [],
+  targets: [],
+  movesLeft: 0,
+  movesUsed: 0,
+  par: 0,
+  streak: 0,
+  rewindUsed: false,
+  history: [],
+  status: 'playing',
+};
+
 function createGeneratedStoreState(
   seed: number,
   presetId: DifficultyId
 ): StoreState {
-  const generated = generateLevel(seed, DIFFICULTY_PRESETS[presetId]);
-  return {
-    seed,
-    presetId,
-    initialGame: generated.state,
-    game: generated.state,
-    solverMeta: {
-      par: generated.par,
-      elapsedMs: generated.solverResult.elapsedMs,
-      nodesVisited: generated.solverResult.nodesVisited,
-      seedUsed: generated.seedUsed,
-    },
-    rejection: null,
-    freeCellRejection: null,
-    momentumNoticeNonce: null,
-    activeHint: null,
-    hintDeadEndNotice: false,
-    unlockedFeedback: null,
-    wasteFlipKey: 0,
-  };
+  try {
+    const generated = generateLevel(seed, DIFFICULTY_PRESETS[presetId]);
+    return {
+      seed,
+      presetId,
+      initialGame: generated.state,
+      game: generated.state,
+      solverMeta: {
+        par: generated.par,
+        elapsedMs: generated.solverResult.elapsedMs,
+        nodesVisited: generated.solverResult.nodesVisited,
+        seedUsed: generated.seedUsed,
+      },
+      rejection: null,
+      freeCellRejection: null,
+      momentumNoticeNonce: null,
+      activeHint: null,
+      hintDeadEndNotice: false,
+      unlockedFeedback: null,
+      generationError: null,
+      wasteFlipKey: 0,
+    };
+  } catch (error) {
+    return {
+      seed,
+      presetId,
+      initialGame: EMPTY_ERROR_GAME_STATE,
+      game: EMPTY_ERROR_GAME_STATE,
+      solverMeta: {
+        par: 0,
+        elapsedMs: 0,
+        nodesVisited: 0,
+        seedUsed: seed,
+      },
+      rejection: null,
+      freeCellRejection: null,
+      momentumNoticeNonce: null,
+      activeHint: null,
+      hintDeadEndNotice: false,
+      unlockedFeedback: null,
+      generationError:
+        error instanceof Error ? error.message : 'Failed to generate level',
+      wasteFlipKey: 0,
+    };
+  }
 }
 
-function createInitialStoreState(): StoreState {
+function createInitialStoreState(initialGame?: GameState): StoreState {
+  if (initialGame) {
+    return {
+      seed: 1,
+      presetId: 'easy',
+      initialGame,
+      game: initialGame,
+      solverMeta: {
+        par: initialGame.par,
+        elapsedMs: 0,
+        nodesVisited: 0,
+        seedUsed: 1,
+      },
+      rejection: null,
+      freeCellRejection: null,
+      momentumNoticeNonce: null,
+      activeHint: null,
+      hintDeadEndNotice: false,
+      unlockedFeedback: null,
+      generationError: null,
+      wasteFlipKey: 0,
+    };
+  }
   return createGeneratedStoreState(1, 'easy');
 }
 
@@ -332,6 +397,7 @@ interface GameContextValue {
   activeHint: ActiveHint | null;
   hintDeadEndNotice: boolean;
   unlockedCardIds: string[];
+  generationError: string | null;
   wasteFlipKey: number;
   selectCard: (cardId: string) => void;
   deselectCard: (cardId: string) => void;
@@ -348,10 +414,16 @@ interface GameContextValue {
 
 const GameContext = createContext<GameContextValue | null>(null);
 
-export function GameProvider({ children }: { children: ReactNode }) {
+export function GameProvider({
+  children,
+  initialGame,
+}: {
+  children: ReactNode;
+  initialGame?: GameState;
+}) {
   const [store, dispatch] = useReducer(
     gameReducer,
-    undefined,
+    initialGame,
     createInitialStoreState
   );
 
@@ -455,9 +527,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const selectedWildCount = selectionStats.wildCount;
   const canPark = useMemo(() => canParkSelectedCard(store.game), [store.game]);
   const deadEnd = useMemo(
-    () => detectDeadEnd(store.game),
+    () => (store.generationError ? false : detectDeadEnd(store.game)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
+      store.generationError,
       store.game.columns,
       store.game.stock,
       store.game.waste,
@@ -495,6 +568,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       activeHint: store.activeHint,
       hintDeadEndNotice: store.hintDeadEndNotice,
       unlockedCardIds,
+      generationError: store.generationError,
       wasteFlipKey: store.wasteFlipKey,
       selectCard,
       deselectCard,
@@ -524,6 +598,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       store.activeHint,
       store.hintDeadEndNotice,
       unlockedCardIds,
+      store.generationError,
       store.wasteFlipKey,
       selectCard,
       deselectCard,

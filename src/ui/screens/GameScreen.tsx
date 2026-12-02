@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Component, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   Lightbulb,
@@ -13,11 +13,13 @@ import { describeRule } from '../../game/rules';
 import { GameProvider, useGame } from '../../state/gameStore';
 import { Button, Card, IconButton, Modal, Panel, TargetCard } from '../components';
 
-interface GameScreenProps {
+export interface GameScreenProps {
   onBack: () => void;
 }
 
-function GameBoard({ onBack }: GameScreenProps) {
+const NOOP = () => {};
+
+export function GameBoard({ onBack }: GameScreenProps) {
   const {
     state,
     seed,
@@ -35,6 +37,7 @@ function GameBoard({ onBack }: GameScreenProps) {
     activeHint,
     hintDeadEndNotice,
     unlockedCardIds,
+    generationError,
     wasteFlipKey,
     toggleCard,
     submitToTarget,
@@ -65,10 +68,20 @@ function GameBoard({ onBack }: GameScreenProps) {
     }
   };
 
+  if (generationError) {
+    return (
+      <LevelPrepErrorPanel
+        onRetry={() => regenerateLevel(seed + 1, presetId)}
+        onBack={onBack}
+      />
+    );
+  }
+
   const hasSelection = state.selection.length > 0;
   const rejectedCardIds = new Set(rejection?.cardIds ?? []);
   const unlockedCardIdSet = new Set(unlockedCardIds);
   const canRewind = !state.rewindUsed && state.history.length > 0;
+  const isHintOnlyDeadEnd = !deadEnd && hintDeadEndNotice;
 
   const wildLabel = selectedWildCount > 1 ? `${selectedWildCount}×?` : '?';
   const sumDisplay =
@@ -322,21 +335,21 @@ function GameBoard({ onBack }: GameScreenProps) {
       {/* Bottom Area: Stock + Waste | Free Cells | Utility Icon Buttons */}
       <footer
         aria-label="Stock, free cells, and tools"
-        className="flex flex-wrap items-center justify-between gap-x-[var(--md-space-2)] gap-y-[var(--md-space-3)] pb-[var(--md-space-2)]"
+        className="flex flex-nowrap items-center justify-between gap-[var(--md-space-1)] pb-[var(--md-space-2)] min-[375px]:gap-[var(--md-space-2)]"
       >
         {/* Left: Stock Pile & Waste Slot */}
-        <div className="flex items-center gap-[var(--md-space-1)] min-[375px]:gap-[var(--md-space-2)]">
+        <div className="flex shrink-0 items-center gap-[3px] min-[360px]:gap-[var(--md-space-1)] min-[375px]:gap-[var(--md-space-2)]">
           {state.stock.length > 0 ? (
             <button
               type="button"
               onClick={drawFromStock}
               aria-label={`Draw from stock pile (${state.stock.length} cards remaining, costs 1 move)`}
-              className={`relative flex aspect-[3/4] w-[42px] cursor-pointer items-center justify-center rounded-[var(--md-radius-md)] border border-[var(--md-hairline-strong)] bg-[var(--md-surface-raised)] p-[3px] shadow-[var(--md-shadow-card)] transition-transform duration-[90ms] ease-out hover:brightness-110 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] motion-reduce:transition-none motion-reduce:active:scale-100 min-[375px]:w-[44px] min-[420px]:w-[50px] ${
+              className={`relative flex aspect-[3/4] w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--md-radius-md)] border border-[var(--md-hairline-strong)] bg-[var(--md-surface-raised)] p-[3px] shadow-[var(--md-shadow-card)] transition-transform duration-[90ms] ease-out hover:brightness-110 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] motion-reduce:transition-none motion-reduce:active:scale-100 min-[360px]:w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px] ${
                 hintStock ? 'md-hint-pulse z-20' : ''
               }`}
             >
               <div className="flex h-full w-full flex-col items-center justify-center rounded-[10px] border-2 border-[var(--md-hairline)] bg-[var(--md-surface)]">
-                <span className="font-display text-lg leading-none font-bold tabular-nums text-[var(--md-text)]">
+                <span className="font-display text-base leading-none font-bold tabular-nums text-[var(--md-text)] min-[375px]:text-lg">
                   {state.stock.length}
                 </span>
               </div>
@@ -344,15 +357,15 @@ function GameBoard({ onBack }: GameScreenProps) {
           ) : (
             <div
               aria-label="Stock pile, empty"
-              className="flex aspect-[3/4] w-[42px] items-center justify-center rounded-[var(--md-radius-md)] border-2 border-dashed border-[var(--md-slot-border)] bg-[var(--md-slot-fill)] min-[375px]:w-[44px] min-[420px]:w-[50px]"
+              className="flex aspect-[3/4] w-[36px] shrink-0 items-center justify-center rounded-[var(--md-radius-md)] border-2 border-dashed border-[var(--md-slot-border)] bg-[var(--md-slot-fill)] min-[360px]:w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px]"
             >
-              <span className="font-display text-sm font-bold tabular-nums text-[var(--md-text-muted)]">
+              <span className="font-display text-xs font-bold tabular-nums text-[var(--md-text-muted)] min-[375px]:text-sm">
                 0
               </span>
             </div>
           )}
 
-          <div className="w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px]">
+          <div className="w-[36px] shrink-0 min-[360px]:w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px]">
             {state.waste ? (
               <div
                 key={wasteFlipKey}
@@ -364,6 +377,7 @@ function GameBoard({ onBack }: GameScreenProps) {
                   keyId={state.waste.keyId}
                   justUnlocked={unlockedCardIdSet.has(state.waste.id)}
                   exposed
+                  compactNarrow
                   selected={state.selection.includes(state.waste.id)}
                   shaking={rejectedCardIds.has(state.waste.id)}
                   hinted={hintedCardIds.has(state.waste.id)}
@@ -382,7 +396,7 @@ function GameBoard({ onBack }: GameScreenProps) {
         {/* Centre: 2 Free Cell Slots */}
         <div
           aria-label="Free cell slots"
-          className="flex items-center gap-[var(--md-space-1)] min-[375px]:gap-[var(--md-space-2)]"
+          className="flex shrink-0 items-center gap-[3px] min-[360px]:gap-[var(--md-space-1)] min-[375px]:gap-[var(--md-space-2)]"
         >
           {state.freeCells.map((cellCard, index) => {
             const cellIndex = index as 0 | 1;
@@ -391,7 +405,7 @@ function GameBoard({ onBack }: GameScreenProps) {
             return (
               <div
                 key={index}
-                className="w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px]"
+                className="w-[36px] shrink-0 min-[360px]:w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px]"
               >
                 {cellCard ? (
                   <Card
@@ -400,6 +414,7 @@ function GameBoard({ onBack }: GameScreenProps) {
                     keyId={cellCard.keyId}
                     justUnlocked={unlockedCardIdSet.has(cellCard.id)}
                     exposed
+                    compactNarrow
                     selected={state.selection.includes(cellCard.id)}
                     shaking={rejectedCardIds.has(cellCard.id)}
                     hinted={hintedCardIds.has(cellCard.id)}
@@ -431,7 +446,7 @@ function GameBoard({ onBack }: GameScreenProps) {
         </div>
 
         {/* Right: Hint, Rewind, Boosters */}
-        <div className="flex items-center gap-[var(--md-space-1)]">
+        <div className="flex shrink-0 items-center gap-[2px] min-[360px]:gap-[var(--md-space-1)]">
           <IconButton
             aria-label="Hint"
             disabled={state.status !== 'playing'}
@@ -513,16 +528,11 @@ function GameBoard({ onBack }: GameScreenProps) {
         </div>
       </Modal>
 
-      {/* Dead End Modal (SPEC rule 11) */}
+      {/* Dead End Modal (SPEC rule 11) & Hint No-Path Notice */}
       <Modal
         open={(deadEnd || hintDeadEndNotice) && state.status === 'playing' && !pauseOpen}
-        onClose={
-          !deadEnd && hintDeadEndNotice
-            ? dismissHintDeadEnd
-            : canRewind
-              ? rewind
-              : resetLevel
-        }
+        dismissible={isHintOnlyDeadEnd}
+        onClose={isHintOnlyDeadEnd ? dismissHintDeadEnd : NOOP}
         title="No winning path from here"
       >
         <div className="flex flex-col gap-[var(--md-space-4)]">
@@ -552,6 +562,16 @@ function GameBoard({ onBack }: GameScreenProps) {
             >
               Restart
             </Button>
+            {isHintOnlyDeadEnd && (
+              <Button
+                variant="surface"
+                size="md"
+                onClick={dismissHintDeadEnd}
+                className="w-full"
+              >
+                Close
+              </Button>
+            )}
           </div>
         </div>
       </Modal>
@@ -612,7 +632,8 @@ function GameBoard({ onBack }: GameScreenProps) {
       {/* Lose Modal (SPEC rules 9 & 11) */}
       <Modal
         open={state.status === 'lost'}
-        onClose={onBack}
+        dismissible={false}
+        onClose={NOOP}
         title="Out of moves"
       >
         <div className="flex flex-col gap-[var(--md-space-4)]">
@@ -653,10 +674,68 @@ function GameBoard({ onBack }: GameScreenProps) {
   );
 }
 
-export function GameScreen({ onBack }: GameScreenProps) {
+function LevelPrepErrorPanel({
+  onRetry,
+  onBack,
+}: {
+  onRetry: () => void;
+  onBack: () => void;
+}) {
   return (
-    <GameProvider>
-      <GameBoard onBack={onBack} />
-    </GameProvider>
+    <div className="flex min-h-dvh w-full items-center justify-center px-[var(--md-space-4)] py-[var(--md-space-6)]">
+      <Panel className="flex w-full max-w-[380px] flex-col items-center gap-[var(--md-space-4)] p-[var(--md-space-6)] text-center">
+        <p className="font-display text-lg font-bold text-[var(--md-text)]">
+          Could not prepare this level. Try again
+        </p>
+        <div className="flex w-full flex-col gap-[var(--md-space-2)]">
+          <Button variant="primary" size="md" onClick={onRetry} className="w-full">
+            Retry
+          </Button>
+          <Button variant="surface" size="md" onClick={onBack} className="w-full">
+            Back to Home
+          </Button>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+class LevelGenerationErrorBoundary extends Component<
+  { children: ReactNode; onRetry: () => void; onBack: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <LevelPrepErrorPanel
+          onRetry={() => {
+            this.setState({ hasError: false });
+            this.props.onRetry();
+          }}
+          onBack={this.props.onBack}
+        />
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export function GameScreen({ onBack }: GameScreenProps) {
+  const [attemptKey, setAttemptKey] = useState(0);
+  return (
+    <LevelGenerationErrorBoundary
+      onRetry={() => setAttemptKey((k) => k + 1)}
+      onBack={onBack}
+    >
+      <GameProvider key={attemptKey}>
+        <GameBoard onBack={onBack} />
+      </GameProvider>
+    </LevelGenerationErrorBoundary>
   );
 }

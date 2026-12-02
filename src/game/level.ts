@@ -561,7 +561,7 @@ export function generateLevel(
   seed: number,
   difficulty: DifficultyConfig = DIFFICULTY_PRESETS.easy
 ): GeneratedLevel {
-  const maxAttempts = 64;
+  const maxAttempts = 512;
   for (let offset = 0; offset < maxAttempts; offset++) {
     const attemptSeed = seed + offset;
     const candidate = buildBackwardCandidate(attemptSeed, difficulty);
@@ -591,25 +591,9 @@ export function generateLevel(
     }
   }
 
-  // Should virtually never reach here because backward layout guarantees solvability;
-  // fallback uses a wider limit on the base seed.
-  const fallbackCandidate = buildBackwardCandidate(seed, difficulty);
-  const fallbackSolve = solve(fallbackCandidate, {
-    maxNodes: 400000,
-    maxTimeMs: 2500,
-  });
-  const par = fallbackSolve.parMoves ?? 10;
-  return {
-    state: {
-      ...fallbackCandidate,
-      par,
-      movesLeft: par + difficulty.slack,
-    },
-    par,
-    solverResult: fallbackSolve,
-    seedUsed: seed,
-    difficulty,
-  };
+  throw new Error(
+    `Could not generate a solvable level for preset "${difficulty.id}" starting at seed ${seed} within ${maxAttempts} attempts.`
+  );
 }
 
 export function createSeededRng(seed: number) {

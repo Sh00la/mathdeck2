@@ -8,14 +8,21 @@ export interface ModalProps {
   open: boolean;
   onClose: () => void;
   title: string;
+  dismissible?: boolean;
   children: ReactNode;
 }
 
-export function Modal({ open, onClose, title, children }: ModalProps) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  dismissible = true,
+  children,
+}: ModalProps) {
   const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !dismissible) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose();
@@ -23,7 +30,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  }, [open, dismissible, onClose]);
 
   return (
     <AnimatePresence>
@@ -36,7 +43,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
         >
           <motion.div
             aria-hidden="true"
-            onClick={onClose}
+            onClick={dismissible ? onClose : undefined}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -71,13 +78,15 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
                 >
                   {title}
                 </h2>
-                <IconButton
-                  variant="raised"
-                  aria-label="Close modal"
-                  onClick={onClose}
-                >
-                  <X className="h-5 w-5" />
-                </IconButton>
+                {dismissible && (
+                  <IconButton
+                    variant="raised"
+                    aria-label="Close modal"
+                    onClick={onClose}
+                  >
+                    <X className="h-5 w-5" />
+                  </IconButton>
+                )}
               </div>
               {children}
             </Panel>
