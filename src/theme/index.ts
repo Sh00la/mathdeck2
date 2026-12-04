@@ -4,6 +4,7 @@ export {
   resolveTheme,
   applyThemeTokens,
   type BaseThemeId,
+  type ColorBlindMode,
   type ProThemeId,
   type ThemeId,
   type ThemePreference,

@@ -52,7 +52,7 @@ export function IconButton({
       disabled={disabled}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
-      className={`relative overflow-hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--md-radius-pill)] border border-[var(--md-hairline)] text-[var(--md-text)] shadow-[var(--md-shadow-card)] transition-[transform,background-color,filter] duration-[90ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer ${variantClasses} ${className}`}
+      className={`relative overflow-hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--md-radius-pill)] border border-[var(--md-hairline)] text-[var(--md-text)] shadow-[var(--md-shadow-card)] transition-[transform,background-color,filter] duration-[90ms] ease-out focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer ${variantClasses} ${className}`}
       {...rest}
     >
       {ripples.map((ripple) => (

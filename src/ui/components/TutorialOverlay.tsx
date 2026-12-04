@@ -205,7 +205,7 @@ export function TutorialOverlay({
       >
         <Panel
           raised
-          className="relative flex flex-col gap-[var(--md-space-3)] border-[var(--md-gold)] p-[var(--md-space-4)] shadow-[var(--md-shadow-panel)]"
+          className="relative flex max-h-[75dvh] flex-col gap-[var(--md-space-3)] overflow-y-auto border-[var(--md-gold)] p-[var(--md-space-4)] shadow-[var(--md-shadow-panel)]"
         >
           <div className="flex items-center justify-between gap-[var(--md-space-2)]">
             <span className="font-display text-xs font-bold text-[var(--md-gold)] tabular-nums">

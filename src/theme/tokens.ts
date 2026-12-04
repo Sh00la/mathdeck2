@@ -5,6 +5,7 @@ export type BaseThemeId = 'midnight' | 'daylight';
 export type ProThemeId = 'aurora' | 'ember';
 export type ThemeId = BaseThemeId | ProThemeId;
 export type ThemePreference = ThemeId | 'auto';
+export type ColorBlindMode = 'standard' | 'colorblind' | 'high_contrast';
 
 const SHARED_RADII = {
   sm: 8,
@@ -43,10 +44,15 @@ export interface ThemeTokens {
     violet: string;
     danger: string;
     cardFace: string;
+    cardInk: string;
     cardOuterBorder: string;
     cardInnerBorder: string;
     inkOnAccent: string;
+    inkOnMint: string;
+    inkOnGold: string;
+    inkOnCoral: string;
     inkOnViolet: string;
+    focusRing: string;
     backdrop: string;
     hairline: string;
     hairlineStrong: string;
@@ -88,10 +94,15 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
       violet: '#7B6CFF',
       danger: '#FF5C7A',
       cardFace: '#FFFDF7',
+      cardInk: '#0F1B3D',
       cardOuterBorder: 'rgba(15, 27, 61, 0.22)',
       cardInnerBorder: 'rgba(15, 27, 61, 0.14)',
       inkOnAccent: '#0F1B3D',
+      inkOnMint: '#0F1B3D',
+      inkOnGold: '#0F1B3D',
+      inkOnCoral: '#0F1B3D',
       inkOnViolet: '#FFFFFF',
+      focusRing: '#FFCF4A',
       backdrop: 'rgba(8, 14, 34, 0.72)',
       hairline: 'rgba(245, 247, 255, 0.14)',
       hairlineStrong: 'rgba(245, 247, 255, 0.24)',
@@ -135,10 +146,15 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
       violet: '#7B6CFF',
       danger: '#FF5C7A',
       cardFace: '#FFFDF7',
+      cardInk: '#1E2A4A',
       cardOuterBorder: '#364672',
       cardInnerBorder: 'rgba(30, 42, 74, 0.16)',
       inkOnAccent: '#1E2A4A',
+      inkOnMint: '#1E2A4A',
+      inkOnGold: '#1E2A4A',
+      inkOnCoral: '#1E2A4A',
       inkOnViolet: '#FFFFFF',
+      focusRing: '#005FCC',
       backdrop: 'rgba(18, 28, 56, 0.44)',
       hairline: 'rgba(30, 42, 74, 0.12)',
       hairlineStrong: 'rgba(30, 42, 74, 0.24)',
@@ -182,10 +198,15 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
       violet: '#8B7BFF',
       danger: '#FF5E7E',
       cardFace: '#FFFDF7',
+      cardInk: '#082032',
       cardOuterBorder: 'rgba(8, 32, 50, 0.24)',
       cardInnerBorder: 'rgba(8, 32, 50, 0.14)',
       inkOnAccent: '#082032',
+      inkOnMint: '#082032',
+      inkOnGold: '#082032',
+      inkOnCoral: '#082032',
       inkOnViolet: '#FFFFFF',
+      focusRing: '#FFD452',
       backdrop: 'rgba(5, 18, 28, 0.74)',
       hairline: 'rgba(240, 251, 255, 0.14)',
       hairlineStrong: 'rgba(240, 251, 255, 0.26)',
@@ -229,10 +250,15 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
       violet: '#9A82FF',
       danger: '#FF5C7A',
       cardFace: '#FFFDF7',
+      cardInk: '#24142C',
       cardOuterBorder: 'rgba(36, 20, 44, 0.24)',
       cardInnerBorder: 'rgba(36, 20, 44, 0.14)',
       inkOnAccent: '#24142C',
+      inkOnMint: '#24142C',
+      inkOnGold: '#24142C',
+      inkOnCoral: '#24142C',
       inkOnViolet: '#FFFFFF',
+      focusRing: '#FFD154',
       backdrop: 'rgba(18, 8, 24, 0.74)',
       hairline: 'rgba(255, 245, 247, 0.14)',
       hairlineStrong: 'rgba(255, 245, 247, 0.26)',
@@ -280,10 +306,15 @@ function toCssVarMap(themeTokens: ThemeTokens): Record<string, string> {
     '--md-violet': themeTokens.colors.violet,
     '--md-danger': themeTokens.colors.danger,
     '--md-card-face': themeTokens.colors.cardFace,
+    '--md-card-ink': themeTokens.colors.cardInk,
     '--md-card-outer-border': themeTokens.colors.cardOuterBorder,
     '--md-card-inner-border': themeTokens.colors.cardInnerBorder,
     '--md-ink-on-accent': themeTokens.colors.inkOnAccent,
+    '--md-ink-on-mint': themeTokens.colors.inkOnMint,
+    '--md-ink-on-gold': themeTokens.colors.inkOnGold,
+    '--md-ink-on-coral': themeTokens.colors.inkOnCoral,
     '--md-ink-on-violet': themeTokens.colors.inkOnViolet,
+    '--md-focus-ring': themeTokens.colors.focusRing,
     '--md-backdrop': themeTokens.colors.backdrop,
     '--md-hairline': themeTokens.colors.hairline,
     '--md-hairline-strong': themeTokens.colors.hairlineStrong,
@@ -331,14 +362,72 @@ export function resolveTheme(
   return 'midnight';
 }
 
-export function applyThemeTokens(theme: ThemeId = 'midnight'): void {
+export function applyThemeTokens(
+  theme: ThemeId = 'midnight',
+  colorBlindMode: ColorBlindMode = 'standard',
+  largeNumerals = false
+): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const cssVars = toCssVarMap(THEMES[theme]);
+
+  if (colorBlindMode === 'colorblind') {
+    // Okabe-Ito-inspired colour-blind safe tiers: Blue / Orange / Magenta
+    cssVars['--md-mint'] = '#2A7DE1';
+    cssVars['--md-gold'] = '#F28C28';
+    cssVars['--md-coral'] = '#C2185B';
+    cssVars['--md-gold-glow'] = 'rgba(242, 140, 40, 0.50)';
+    cssVars['--md-ink-on-mint'] = '#FFFFFF';
+    cssVars['--md-ink-on-gold'] = '#111827';
+    cssVars['--md-ink-on-coral'] = '#FFFFFF';
+    cssVars['--md-ink-on-accent'] = '#FFFFFF';
+  } else if (colorBlindMode === 'high_contrast') {
+    const isLight = theme === 'daylight';
+    cssVars['--md-bg-top'] = isLight ? '#FFFFFF' : '#000000';
+    cssVars['--md-bg-bottom'] = isLight ? '#F2F2F2' : '#000000';
+    cssVars['--md-surface'] = isLight ? '#FFFFFF' : '#0A0A0A';
+    cssVars['--md-surface-raised'] = isLight ? '#F5F5F5' : '#141414';
+    cssVars['--md-target-surface'] = isLight ? '#FFFFFF' : '#000000';
+    cssVars['--md-lock-badge-bg'] = '#FFFFFF';
+    cssVars['--md-text'] = isLight ? '#000000' : '#FFFFFF';
+    cssVars['--md-text-muted'] = isLight ? '#1F1F1F' : '#E5E5E5';
+    cssVars['--md-card-face'] = '#FFFFFF';
+    cssVars['--md-card-ink'] = '#000000';
+    cssVars['--md-card-outer-border'] = '#000000';
+    cssVars['--md-card-inner-border'] = '#000000';
+    cssVars['--md-mint'] = isLight ? '#000000' : '#FFFFFF';
+    cssVars['--md-gold'] = isLight ? '#000000' : '#FFE600';
+    cssVars['--md-coral'] = isLight ? '#000000' : '#FFFFFF';
+    cssVars['--md-violet'] = isLight ? '#000000' : '#FFFFFF';
+    cssVars['--md-danger'] = isLight ? '#B00020' : '#FF4D6D';
+    cssVars['--md-ink-on-accent'] = isLight ? '#FFFFFF' : '#000000';
+    cssVars['--md-ink-on-mint'] = isLight ? '#FFFFFF' : '#000000';
+    cssVars['--md-ink-on-gold'] = isLight ? '#FFFFFF' : '#000000';
+    cssVars['--md-ink-on-coral'] = isLight ? '#FFFFFF' : '#000000';
+    cssVars['--md-ink-on-violet'] = isLight ? '#FFFFFF' : '#000000';
+    cssVars['--md-focus-ring'] = isLight ? '#000000' : '#FFE600';
+    cssVars['--md-hairline'] = isLight
+      ? 'rgba(0, 0, 0, 0.45)'
+      : 'rgba(255, 255, 255, 0.45)';
+    cssVars['--md-hairline-strong'] = isLight ? '#000000' : '#FFFFFF';
+    cssVars['--md-slot-fill'] = isLight
+      ? 'rgba(0, 0, 0, 0.08)'
+      : 'rgba(255, 255, 255, 0.10)';
+    cssVars['--md-slot-border'] = isLight ? '#000000' : '#FFFFFF';
+    cssVars['--md-card-dim'] = 'rgba(0, 0, 0, 0.34)';
+    cssVars['--md-shadow-card-exposed'] = isLight
+      ? '0 0 0 3px #000000, 0 4px 10px rgba(0, 0, 0, 0.25)'
+      : '0 0 0 3px #FFFFFF, 0 4px 12px rgba(0, 0, 0, 0.65)';
+  }
+
   for (const [name, value] of Object.entries(cssVars)) {
     root.style.setProperty(name, value);
   }
   root.dataset.theme = theme;
+  root.dataset.colorMode = colorBlindMode;
+  root.dataset.largeNumerals = String(largeNumerals);
+  root.classList.toggle('md-high-contrast', colorBlindMode === 'high_contrast');
+  root.classList.toggle('md-large-numerals', largeNumerals);
   root.style.colorScheme = theme === 'daylight' ? 'light' : 'dark';
 }
 

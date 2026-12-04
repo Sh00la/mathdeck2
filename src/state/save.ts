@@ -16,7 +16,9 @@ import {
   type DailySave,
 } from '../game/daily';
 import type { QuestLevelProgress, QuestSave } from '../game/worlds';
-import type { ThemePreference } from '../theme';
+import type { ColorBlindMode, ThemePreference } from '../theme';
+
+export type { ColorBlindMode };
 
 export const SAVE_KEY = 'mathdeck_save_v1';
 export const SAVE_CHANGED_EVENT = 'mathdeck:save-changed';
@@ -28,6 +30,8 @@ export interface GameSettings {
   hapticsEnabled: boolean;
   reduceMotion: boolean;
   theme: ThemePreference;
+  colorBlindMode: ColorBlindMode;
+  largeNumerals: boolean;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -37,6 +41,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   hapticsEnabled: true,
   reduceMotion: false,
   theme: 'midnight',
+  colorBlindMode: 'standard',
+  largeNumerals: false,
 };
 
 export type CoachMarkMechanic = 'wild' | 'lockedKey' | 'algebra';
@@ -200,6 +206,14 @@ function sanitizeSettings(
       ? rawTheme
       : DEFAULT_SETTINGS.theme;
 
+  const rawColorMode = obj.colorBlindMode;
+  const colorBlindMode: ColorBlindMode =
+    rawColorMode === 'standard' ||
+    rawColorMode === 'colorblind' ||
+    rawColorMode === 'high_contrast'
+      ? rawColorMode
+      : DEFAULT_SETTINGS.colorBlindMode;
+
   return {
     musicVolume: clamp01(obj.musicVolume, DEFAULT_SETTINGS.musicVolume),
     sfxVolume: clamp01(obj.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
@@ -213,6 +227,11 @@ function sanitizeSettings(
         ? obj.reduceMotion
         : DEFAULT_SETTINGS.reduceMotion,
     theme,
+    colorBlindMode,
+    largeNumerals:
+      typeof obj.largeNumerals === 'boolean'
+        ? obj.largeNumerals
+        : DEFAULT_SETTINGS.largeNumerals,
   };
 }
 

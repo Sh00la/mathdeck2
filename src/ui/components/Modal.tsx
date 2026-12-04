@@ -81,7 +81,7 @@ export function Modal({
             }
             className="relative z-10 w-full max-w-[448px]"
           >
-            <Panel className="p-[var(--md-space-6)]">
+            <Panel className="max-h-[90dvh] overflow-y-auto p-[var(--md-space-6)]">
               <div className="mb-[var(--md-space-4)] flex items-center justify-between gap-[var(--md-space-4)]">
                 <h2
                   id="modal-title"
@@ -95,7 +95,7 @@ export function Modal({
                     aria-label="Close modal"
                     onClick={onClose}
                   >
-                    <X className="h-5 w-5" />
+                    <X className="h-5 w-5" aria-hidden="true" />
                   </IconButton>
                 )}
               </div>

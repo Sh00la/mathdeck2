@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Check, Home, Share2, Star } from 'lucide-react';
+import { Check, Circle, Home, Share2, Square, Star, X } from 'lucide-react';
 import { duckMusic, playSfx, type SfxName } from '../../audio';
 import {
   buildDailyShareText,
@@ -35,13 +35,32 @@ function getStarSfxName(starIndex: number): SfxName {
 function squareClassForAction(action: DailyActionKind): string {
   switch (action) {
     case 'clear':
-      return 'bg-[var(--md-mint)] border-[var(--md-mint)]';
+      return 'bg-[var(--md-mint)] border-[var(--md-mint)] text-[var(--md-ink-on-mint)]';
     case 'draw':
-      return 'bg-[var(--md-card-face)] border-[var(--md-card-outer-border)]';
+      return 'bg-[var(--md-card-face)] border-[var(--md-card-outer-border)] text-[var(--md-card-ink)]';
     case 'park':
-      return 'bg-[var(--md-violet)] border-[var(--md-violet)]';
+      return 'bg-[var(--md-violet)] border-[var(--md-violet)] text-[var(--md-ink-on-violet)]';
     case 'reject':
-      return 'bg-[var(--md-danger)] border-[var(--md-danger)]';
+      return 'bg-[var(--md-danger)] border-[var(--md-danger)] text-[var(--md-ink-on-coral)]';
+  }
+}
+
+function ActionSquareIcon({
+  action,
+  className = 'h-2.5 w-2.5',
+}: {
+  action: DailyActionKind;
+  className?: string;
+}) {
+  switch (action) {
+    case 'clear':
+      return <Check className={className} strokeWidth={3} aria-hidden="true" />;
+    case 'draw':
+      return <Circle className={className} strokeWidth={2.5} aria-hidden="true" />;
+    case 'park':
+      return <Square className={className} strokeWidth={2.5} aria-hidden="true" />;
+    case 'reject':
+      return <X className={className} strokeWidth={3} aria-hidden="true" />;
   }
 }
 
@@ -98,6 +117,18 @@ export function DailyResultScreen({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (open && result && !wasOpenRef.current && animateReveal) {
@@ -225,7 +256,7 @@ export function DailyResultScreen({
                 ? { duration: 0 }
                 : { type: 'spring', stiffness: 320, damping: 28, mass: 0.9 }
             }
-            className="relative z-10 w-full max-w-[448px]"
+            className="relative z-10 max-h-[92dvh] w-full max-w-[448px] overflow-y-auto"
           >
             <Panel className="relative px-[var(--md-space-4)] py-[var(--md-space-6)] min-[375px]:px-[var(--md-space-6)]">
               <div className="flex flex-col items-center gap-[var(--md-space-4)] text-center">
@@ -374,8 +405,11 @@ export function DailyResultScreen({
                             <span
                               key={`${rowIdx}-${colIdx}`}
                               title={act}
-                              className={`h-4 w-4 rounded-[3px] border ${squareClassForAction(act)}`}
-                            />
+                              aria-label={act}
+                              className={`flex h-4 w-4 items-center justify-center rounded-[3px] border ${squareClassForAction(act)}`}
+                            >
+                              <ActionSquareIcon action={act} />
+                            </span>
                           ))}
                         </div>
                       ))}
@@ -388,19 +422,39 @@ export function DailyResultScreen({
 
                   <div className="flex flex-wrap items-center justify-center gap-x-[var(--md-space-3)] gap-y-1 pt-1 text-[11px] font-semibold text-[var(--md-text-muted)]">
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-[2px] bg-[var(--md-mint)]" />
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-3.5 w-3.5 items-center justify-center rounded-[2px] border ${squareClassForAction('clear')}`}
+                      >
+                        <ActionSquareIcon action="clear" className="h-2 w-2" />
+                      </span>
                       Clear
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-[2px] border border-[var(--md-card-outer-border)] bg-[var(--md-card-face)]" />
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-3.5 w-3.5 items-center justify-center rounded-[2px] border ${squareClassForAction('draw')}`}
+                      >
+                        <ActionSquareIcon action="draw" className="h-2 w-2" />
+                      </span>
                       Draw
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-[2px] bg-[var(--md-violet)]" />
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-3.5 w-3.5 items-center justify-center rounded-[2px] border ${squareClassForAction('park')}`}
+                      >
+                        <ActionSquareIcon action="park" className="h-2 w-2" />
+                      </span>
                       Park
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-[2px] bg-[var(--md-danger)]" />
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-3.5 w-3.5 items-center justify-center rounded-[2px] border ${squareClassForAction('reject')}`}
+                      >
+                        <ActionSquareIcon action="reject" className="h-2 w-2" />
+                      </span>
                       Reject
                     </span>
                   </div>
@@ -458,7 +512,7 @@ export function DailyResultScreen({
                         onClick={onHome}
                         className="min-h-[48px] min-w-[48px]"
                       >
-                        <Home className="h-5 w-5" />
+                        <Home className="h-5 w-5" aria-hidden="true" />
                       </IconButton>
                     ) : (
                       <Button

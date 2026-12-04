@@ -30,7 +30,7 @@ export function Button({
     useButtonRipple(disabled);
 
   const baseClasses =
-    'relative overflow-hidden inline-flex items-center justify-center gap-[var(--md-space-2)] whitespace-nowrap shrink-0 font-display font-semibold tracking-wide select-none rounded-[var(--md-radius-pill)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] transition-[transform,box-shadow,filter,background-color] duration-[90ms] ease-out motion-reduce:transition-none';
+    'relative overflow-hidden inline-flex items-center justify-center gap-[var(--md-space-2)] text-center leading-snug shrink-0 font-display font-semibold tracking-wide select-none rounded-[var(--md-radius-pill)] focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] transition-[transform,box-shadow,filter,background-color] duration-[90ms] ease-out motion-reduce:transition-none';
 
   const sizeClasses = {
     lg: 'min-h-[56px] px-[var(--md-space-8)] py-[var(--md-space-4)] text-xl',

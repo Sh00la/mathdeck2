@@ -142,10 +142,10 @@ export function ShopScreen({ onBack, onOpenStats }: ShopScreenProps) {
               onBack();
             }}
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </IconButton>
-          <div className="flex min-w-0 items-center gap-[var(--md-space-2)]">
-            <h1 className="truncate font-display text-2xl font-bold leading-tight text-[var(--md-text)]">
+          <div className="flex min-w-0 flex-wrap items-center gap-[var(--md-space-2)]">
+            <h1 className="font-display text-2xl font-bold leading-tight break-words text-[var(--md-text)]">
               Shop
             </h1>
             {IS_DEMO && (

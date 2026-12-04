@@ -10,15 +10,17 @@ import {
 } from 'react';
 import { useReducedMotion } from 'motion/react';
 import {
+  ArrowDownToLine,
   ArrowLeft,
   Lightbulb,
   Lock,
   Pause,
   RotateCcw,
+  X,
   Zap,
 } from 'lucide-react';
 import { DIFFICULTY_PRESETS, type DifficultyId } from '../../game/level';
-import { describeRule } from '../../game/rules';
+import { describeRule, resolveWildValues } from '../../game/rules';
 import {
   getDailyDifficultyConfig,
   getDailyWeekdayLabel,
@@ -195,7 +197,6 @@ export function GameBoard({
     dismissHintDeadEnd,
     resetLevel,
     switchToDailyPractice,
-    finalizeDailyScoredAttempt,
     nextLevel,
     regenerateLevel,
   } = useGame();
@@ -206,7 +207,6 @@ export function GameBoard({
 
   const [pauseOpen, setPauseOpen] = useState(false);
   const [pauseView, setPauseView] = useState<'menu' | 'settings'>('menu');
-  const [dailyLossResultShown, setDailyLossResultShown] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
   const [draftPreset, setDraftPreset] = useState<DifficultyId>(presetId);
   const [draftSeed, setDraftSeed] = useState<string>(String(seed));
@@ -218,6 +218,10 @@ export function GameBoard({
   );
   const [momentumDotBurst, setMomentumDotBurst] = useState(false);
   const [coachMarkQueue, setCoachMarkQueue] = useState<CoachMarkMechanic[]>([]);
+  const [liveAnnouncement, setLiveAnnouncement] = useState<{
+    text: string;
+    seq: number;
+  }>({ text: '', seq: 0 });
 
   const titleTapTimesRef = useRef<number[]>([]);
   const particleLayerRef = useRef<ParticleLayerHandle | null>(null);
@@ -234,7 +238,21 @@ export function GameBoard({
     dealNonce: number;
     ids: Set<string>;
   } | null>(null);
+  const lastAnnouncedClearNonceRef = useRef<number | null>(null);
+  const lastAnnouncedRejectNonceRef = useRef<number | null>(null);
+  const lastAnnouncedFreeCellRejectNonceRef = useRef<number | null>(null);
+  const prevStatusForAnnounceRef = useRef<{
+    dealNonce: number;
+    status: string;
+  }>({ dealNonce, status: state.status });
   const fxTimersRef = useRef<number[]>([]);
+
+  const announce = useCallback((message: string) => {
+    setLiveAnnouncement((prev) => ({
+      text: message,
+      seq: prev.seq + 1,
+    }));
+  }, []);
 
   const registerCardEl = useCallback((cardId: string, el: HTMLElement | null) => {
     if (el) {
@@ -453,6 +471,81 @@ export function GameBoard({
     fxTimersRef.current.push(impactTimer, clearPulseTimer);
   }, [clearFeedback, reduceMotion]);
 
+  // Screen reader live-region announcements for clears, rejections, and end-of-level
+  useEffect(() => {
+    const parts: string[] = [];
+
+    if (
+      clearFeedback &&
+      clearFeedback.nonce !== lastAnnouncedClearNonceRef.current
+    ) {
+      lastAnnouncedClearNonceRef.current = clearFeedback.nonce;
+      let fixedSum = 0;
+      let wildCount = 0;
+      for (const card of clearFeedback.cards) {
+        if (card.kind === 'wild') wildCount++;
+        else fixedSum += card.value;
+      }
+      const targetRule = state.targets[clearFeedback.targetIndex];
+      let clearedSum = fixedSum;
+      if (wildCount > 0 && targetRule) {
+        const resolved = resolveWildValues(fixedSum, wildCount, targetRule);
+        if (resolved) {
+          clearedSum += resolved.reduce((acc, v) => acc + v, 0);
+        }
+      }
+      parts.push(`Cleared ${clearedSum}`);
+    }
+
+    if (rejection && rejection.nonce !== lastAnnouncedRejectNonceRef.current) {
+      lastAnnouncedRejectNonceRef.current = rejection.nonce;
+      parts.push('Rejected');
+    }
+
+    if (
+      freeCellRejection &&
+      freeCellRejection.nonce !== lastAnnouncedFreeCellRejectNonceRef.current
+    ) {
+      lastAnnouncedFreeCellRejectNonceRef.current = freeCellRejection.nonce;
+      parts.push('Free cell full');
+    }
+
+    const prevStatus = prevStatusForAnnounceRef.current;
+    const statusTransitioned =
+      prevStatus.dealNonce !== dealNonce || prevStatus.status !== state.status;
+    prevStatusForAnnounceRef.current = { dealNonce, status: state.status };
+
+    if (statusTransitioned && !tutorialMode) {
+      if (state.status === 'won') {
+        parts.push(
+          zenMode
+            ? 'Level complete'
+            : `Level complete, ${stars} ${stars === 1 ? 'star' : 'stars'}`
+        );
+      } else if (state.status === 'lost' && !zenMode) {
+        parts.push(
+          `Out of moves, ${cardsRemaining} ${cardsRemaining === 1 ? 'card' : 'cards'} remaining`
+        );
+      }
+    }
+
+    if (parts.length > 0) {
+      announce(parts.join('. '));
+    }
+  }, [
+    announce,
+    cardsRemaining,
+    clearFeedback,
+    dealNonce,
+    freeCellRejection,
+    rejection,
+    stars,
+    state.status,
+    state.targets,
+    tutorialMode,
+    zenMode,
+  ]);
+
   const handleTargetClick = useCallback(
     (targetIndex: number) => {
       if (state.selection.length > 0) {
@@ -540,31 +633,12 @@ export function GameBoard({
 
   const isDailyScored = Boolean(dailyLevel && !dailyLevel.isPractice);
   const handleExit = useCallback(() => {
-    if (isDailyScored && state.status === 'playing' && actionLog.length > 0) {
-      finalizeDailyScoredAttempt();
-    }
     onBack();
-  }, [
-    isDailyScored,
-    state.status,
-    actionLog.length,
-    finalizeDailyScoredAttempt,
-    onBack,
-  ]);
+  }, [onBack]);
 
   const handleGoHome = useCallback(() => {
-    if (isDailyScored && state.status === 'playing' && actionLog.length > 0) {
-      finalizeDailyScoredAttempt();
-    }
     (onHome ?? onBack)();
-  }, [
-    isDailyScored,
-    state.status,
-    actionLog.length,
-    finalizeDailyScoredAttempt,
-    onHome,
-    onBack,
-  ]);
+  }, [onHome, onBack]);
 
   const headerTitle = zenMode
     ? `Zen · #${state.levelNumber}`
@@ -574,18 +648,31 @@ export function GameBoard({
 
   return (
     <div className="flex min-h-dvh w-full flex-col justify-between gap-[var(--md-space-3)] px-[var(--md-space-3)] py-[var(--md-space-4)] min-[375px]:gap-[var(--md-space-4)] min-[375px]:px-[var(--md-space-4)] min-[375px]:py-[var(--md-space-6)]">
+      {/* Screen-reader live region for game events */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="game-live-announcer"
+        className="sr-only"
+      >
+        {liveAnnouncement.text
+          ? `${liveAnnouncement.text}${liveAnnouncement.seq % 2 === 1 ? '\u00A0' : ''}`
+          : ''}
+      </div>
+
       {/* Top Bar */}
       <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-[var(--md-space-2)]">
         <div className="flex min-w-0 items-center gap-[var(--md-space-2)]">
           <IconButton aria-label="Back" onClick={handleExit}>
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </IconButton>
           <button
             type="button"
             onClick={handleTitleTap}
-            className="min-w-0 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)]"
+            className="min-h-[44px] min-w-0 cursor-pointer rounded-[var(--md-radius-sm)] px-1 text-left focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)]"
           >
-            <h1 className="truncate font-display text-base font-bold text-[var(--md-text)] min-[375px]:text-lg">
+            <h1 className="font-display text-base leading-tight font-bold break-words text-[var(--md-text)] min-[375px]:text-lg">
               {headerTitle}
             </h1>
           </button>
@@ -632,7 +719,7 @@ export function GameBoard({
                 setPauseOpen(true);
               }}
             >
-              <Pause className="h-5 w-5" />
+              <Pause className="h-5 w-5" aria-hidden="true" />
             </IconButton>
           )}
         </div>
@@ -837,6 +924,7 @@ export function GameBoard({
                             keyId={card.keyId}
                             justUnlocked={unlockedCardIdSet.has(card.id)}
                             exposed
+                            locationLabel={`column ${colIndex + 1}`}
                             selected={isSelected}
                             shaking={isShaking}
                             hinted={isHinted}
@@ -850,7 +938,11 @@ export function GameBoard({
                     <div
                       key={`${dealNonce}-${card.id}`}
                       style={dealStyle}
-                      className={`relative h-[16px] w-full overflow-visible min-[375px]:h-[18px] ${dealClass}`}
+                      className={`relative w-full overflow-visible ${
+                        settings.largeNumerals
+                          ? 'h-[22px] min-[375px]:h-[24px]'
+                          : 'h-[16px] min-[375px]:h-[18px]'
+                      } ${dealClass}`}
                     >
                       <Card
                         value={card.value}
@@ -858,6 +950,7 @@ export function GameBoard({
                         keyId={card.keyId}
                         justUnlocked={unlockedCardIdSet.has(card.id)}
                         exposed={false}
+                        locationLabel={`column ${colIndex + 1}`}
                       />
                     </div>
                   );
@@ -871,7 +964,7 @@ export function GameBoard({
       {/* Bottom Area: Stock + Waste | Free Cells | Utility Icon Buttons */}
       <footer
         aria-label="Stock, free cells, and tools"
-        className="flex flex-nowrap items-center justify-between gap-[var(--md-space-1)] pb-[var(--md-space-2)] min-[375px]:gap-[var(--md-space-2)]"
+        className="flex flex-wrap items-center justify-between gap-[var(--md-space-1)] gap-y-2 pb-[var(--md-space-2)] min-[360px]:flex-nowrap min-[375px]:gap-[var(--md-space-2)]"
       >
         {/* Left: Stock Pile & Waste Slot */}
         <div className="flex shrink-0 items-center gap-[3px] min-[360px]:gap-[var(--md-space-1)] min-[375px]:gap-[var(--md-space-2)]">
@@ -881,10 +974,18 @@ export function GameBoard({
                 type="button"
                 onClick={drawFromStock}
                 aria-label={`Draw from stock pile (${state.stock.length} cards remaining, costs 1 move)`}
-                className={`relative flex aspect-[3/4] w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--md-radius-md)] border border-[var(--md-hairline-strong)] bg-[var(--md-surface-raised)] p-[3px] shadow-[var(--md-shadow-card)] transition-transform duration-[90ms] ease-out hover:brightness-110 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] motion-reduce:transition-none motion-reduce:active:scale-100 min-[360px]:w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px] ${
-                  hintStock ? 'md-hint-pulse z-20' : ''
+                className={`relative flex aspect-[3/4] min-h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--md-radius-md)] border border-[var(--md-hairline-strong)] bg-[var(--md-surface-raised)] p-[3px] shadow-[var(--md-shadow-card)] transition-transform duration-[90ms] ease-out hover:brightness-110 active:scale-[0.96] focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] motion-reduce:transition-none motion-reduce:active:scale-100 min-[420px]:w-[50px] ${
+                  hintStock ? 'md-hint-pulse z-20 ring-[3px] ring-[var(--md-gold)]' : ''
                 }`}
               >
+                {hintStock && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1.5 -right-1.5 z-30 flex h-4 w-4 items-center justify-center rounded-full border border-[var(--md-ink-on-gold)] bg-[var(--md-gold)] text-[var(--md-ink-on-gold)] shadow-xs"
+                  >
+                    <Lightbulb className="h-2.5 w-2.5" strokeWidth={2.75} />
+                  </span>
+                )}
                 <div className="flex h-full w-full flex-col items-center justify-center rounded-[10px] border-2 border-[var(--md-hairline)] bg-[var(--md-surface)]">
                   <span className="font-display text-base leading-none font-bold tabular-nums text-[var(--md-text)] min-[375px]:text-lg">
                     {state.stock.length}
@@ -894,7 +995,7 @@ export function GameBoard({
             ) : (
               <div
                 aria-label="Stock pile, empty"
-                className="flex aspect-[3/4] w-[36px] shrink-0 items-center justify-center rounded-[var(--md-radius-md)] border-2 border-dashed border-[var(--md-slot-border)] bg-[var(--md-slot-fill)] min-[360px]:w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px]"
+                className="flex aspect-[3/4] min-h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[var(--md-radius-md)] border-2 border-dashed border-[var(--md-slot-border)] bg-[var(--md-slot-fill)] min-[420px]:w-[50px]"
               >
                 <span className="font-display text-xs font-bold tabular-nums text-[var(--md-text-muted)] min-[375px]:text-sm">
                   0
@@ -903,7 +1004,7 @@ export function GameBoard({
             )}
           </div>
 
-          <div className="w-[36px] shrink-0 min-[360px]:w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px]">
+          <div className="w-[44px] shrink-0 min-[420px]:w-[50px]">
             {state.waste ? (
               (() => {
                 const wasteCard = state.waste;
@@ -923,6 +1024,7 @@ export function GameBoard({
                         justUnlocked={unlockedCardIdSet.has(wasteCard.id)}
                         exposed
                         compactNarrow
+                        locationLabel="waste"
                         selected={state.selection.includes(wasteCard.id)}
                         shaking={rejectedCardIds.has(wasteCard.id)}
                         hinted={hintedCardIds.has(wasteCard.id)}
@@ -935,7 +1037,7 @@ export function GameBoard({
             ) : (
               <div
                 aria-label="Waste slot, empty"
-                className="aspect-[3/4] w-full rounded-[var(--md-radius-md)] border-2 border-dashed border-[var(--md-slot-border)] bg-[var(--md-slot-fill)]"
+                className="aspect-[3/4] min-h-[44px] w-full rounded-[var(--md-radius-md)] border-2 border-dashed border-[var(--md-slot-border)] bg-[var(--md-slot-fill)]"
               />
             )}
           </div>
@@ -954,7 +1056,7 @@ export function GameBoard({
               <div
                 key={index}
                 ref={index === 0 ? freeCell0ElRef : undefined}
-                className="w-[36px] shrink-0 min-[360px]:w-[42px] min-[375px]:w-[44px] min-[420px]:w-[50px]"
+                className="w-[44px] shrink-0 min-[420px]:w-[50px]"
               >
                 {cellCard ? (
                   <div
@@ -968,6 +1070,7 @@ export function GameBoard({
                       justUnlocked={unlockedCardIdSet.has(cellCard.id)}
                       exposed
                       compactNarrow
+                      locationLabel={`free cell ${index + 1}`}
                       selected={state.selection.includes(cellCard.id)}
                       shaking={rejectedCardIds.has(cellCard.id)}
                       hinted={hintedCardIds.has(cellCard.id)}
@@ -983,7 +1086,7 @@ export function GameBoard({
                         ? `Park selected card into free cell ${index + 1} (costs 1 move)`
                         : `Free cell ${index + 1}, empty`
                     }
-                    className={`flex aspect-[3/4] w-full cursor-pointer items-center justify-center rounded-[var(--md-radius-md)] border-2 border-dashed bg-[var(--md-slot-fill)] transition-[transform,border-color] duration-[90ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                    className={`relative flex aspect-[3/4] min-h-[44px] w-full cursor-pointer flex-col items-center justify-center rounded-[var(--md-radius-md)] border-2 border-dashed bg-[var(--md-slot-fill)] transition-[transform,border-color] duration-[90ms] ease-out focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 ${
                       isShaking
                         ? 'md-shake border-[var(--md-danger)]'
                         : isHintedCell
@@ -992,7 +1095,27 @@ export function GameBoard({
                             ? 'border-[var(--md-mint)]'
                             : 'border-[var(--md-slot-border)]'
                     }`}
-                  />
+                  >
+                    {isShaking ? (
+                      <X
+                        aria-hidden="true"
+                        className="h-4 w-4 text-[var(--md-danger)]"
+                        strokeWidth={3}
+                      />
+                    ) : isHintedCell ? (
+                      <Lightbulb
+                        aria-hidden="true"
+                        className="h-4 w-4 text-[var(--md-gold)]"
+                        strokeWidth={2.5}
+                      />
+                    ) : canPark ? (
+                      <ArrowDownToLine
+                        aria-hidden="true"
+                        className="h-4 w-4 text-[var(--md-mint)]"
+                        strokeWidth={2.5}
+                      />
+                    ) : null}
+                  </button>
                 )}
               </div>
             );
@@ -1021,7 +1144,7 @@ export function GameBoard({
                   : 'text-[var(--md-text-muted)] opacity-60'
               }
             >
-              <Lightbulb className="h-5 w-5" />
+              <Lightbulb className="h-5 w-5" aria-hidden="true" />
             </IconButton>
             {!zenMode && !tutorialMode && (
               <span
@@ -1049,7 +1172,7 @@ export function GameBoard({
                     : 'text-[var(--md-text-muted)] opacity-60'
                 }
               >
-                <RotateCcw className="h-5 w-5" />
+                <RotateCcw className="h-5 w-5" aria-hidden="true" />
               </IconButton>
             ) : (
               <>
@@ -1070,7 +1193,7 @@ export function GameBoard({
                       : 'text-[var(--md-text-muted)] opacity-60'
                   }
                 >
-                  <RotateCcw className="h-5 w-5" />
+                  <RotateCcw className="h-5 w-5" aria-hidden="true" />
                 </IconButton>
                 {!tutorialMode && (
                   <span
@@ -1102,9 +1225,9 @@ export function GameBoard({
               }
             >
               {zenMode || tutorialMode ? (
-                <Lock className="h-5 w-5" />
+                <Lock className="h-5 w-5" aria-hidden="true" />
               ) : (
-                <Zap className="h-5 w-5" />
+                <Zap className="h-5 w-5" aria-hidden="true" />
               )}
             </IconButton>
             {!zenMode && !tutorialMode && (
@@ -1159,31 +1282,17 @@ export function GameBoard({
             >
               Settings
             </Button>
-            {isDailyScored ? (
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => {
-                  switchToDailyPractice();
-                  setPauseOpen(false);
-                }}
-                className="w-full"
-              >
-                Switch to Practice
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => {
-                  resetLevel();
-                  setPauseOpen(false);
-                }}
-                className="w-full"
-              >
-                {zenMode ? 'Replay Seed' : 'Restart Level'}
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => {
+                resetLevel();
+                setPauseOpen(false);
+              }}
+              className="w-full"
+            >
+              {zenMode ? 'Replay Seed' : 'Restart Level'}
+            </Button>
             {zenMode && (
               <Button
                 variant="secondary"
@@ -1228,9 +1337,7 @@ export function GameBoard({
       >
         <div className="flex flex-col gap-[var(--md-space-4)]">
           <p className="text-sm leading-relaxed text-[var(--md-text-muted)]">
-            {isDailyScored
-              ? 'No winning sequence remains from this board. You can rewind up to 5 moves or switch to Practice.'
-              : 'No winning sequence remains from this board. You can rewind up to 5 moves or restart the level.'}
+            No winning sequence remains from this board. You can rewind up to 5 moves or restart the level.
           </p>
           <div className="flex flex-col gap-[var(--md-space-2)]">
             <Button
@@ -1247,38 +1354,14 @@ export function GameBoard({
                   ? 'Rewind (Free)'
                   : `Extra Rewind (${extraRewindCost} coins)`}
             </Button>
-            {isDailyScored ? (
-              <>
-                <Button
-                  variant={canFreeRewind ? 'secondary' : 'primary'}
-                  size="md"
-                  onClick={switchToDailyPractice}
-                  className="w-full"
-                >
-                  Practise Board
-                </Button>
-                <Button
-                  variant="surface"
-                  size="md"
-                  onClick={() => {
-                    finalizeDailyScoredAttempt();
-                    setDailyLossResultShown(true);
-                  }}
-                  className="w-full"
-                >
-                  End & Share Result
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant={canFreeRewind ? 'secondary' : 'primary'}
-                size="md"
-                onClick={resetLevel}
-                className="w-full"
-              >
-                Restart
-              </Button>
-            )}
+            <Button
+              variant={canFreeRewind ? 'secondary' : 'primary'}
+              size="md"
+              onClick={resetLevel}
+              className="w-full"
+            >
+              Restart
+            </Button>
             {isHintOnlyDeadEnd && (
               <Button
                 variant="surface"
@@ -1293,21 +1376,18 @@ export function GameBoard({
         </div>
       </Modal>
 
-      {/* Daily Scored Result Screen */}
+      {/* Daily Scored Result Screen (only on win) */}
       {!tutorialMode &&
         isDailyScored &&
         dailyLevel &&
         (() => {
-          const dailyResultOpen =
-            state.status === 'won' ||
-            (state.status === 'lost' && (!canFreeRewind || dailyLossResultShown)) ||
-            dailyLossResultShown;
+          const dailyResultOpen = state.status === 'won';
           const scoredSnapshot: DailyDayResult = {
             dateKey: dailyLevel.dateKey,
             puzzleNumber: getPuzzleNumber(dailyLevel.dateKey),
             scoredAttempted: true,
-            won: state.status === 'won',
-            stars: state.status === 'won' ? stars : 0,
+            won: true,
+            stars,
             movesUsed: state.movesUsed,
             par: state.par,
             bestStreak,
@@ -1321,10 +1401,7 @@ export function GameBoard({
               result={scoredSnapshot}
               subtitle={dailySub}
               coinsAwarded={coinsAwarded}
-              onPractice={() => {
-                setDailyLossResultShown(false);
-                switchToDailyPractice();
-              }}
+              onPractice={switchToDailyPractice}
               onClose={handleExit}
               onHome={handleGoHome}
             />
@@ -1404,12 +1481,7 @@ export function GameBoard({
 
       {/* Lose Screen (SPEC rules 9, 11 & 18; never shown in Zen) */}
       <LoseScreen
-        open={
-          !tutorialMode &&
-          !zenMode &&
-          state.status === 'lost' &&
-          (!isDailyScored || (canFreeRewind && !dailyLossResultShown))
-        }
+        open={!tutorialMode && !zenMode && state.status === 'lost'}
         cardsRemaining={cardsRemaining}
         canRewind={canFreeRewind}
         canUsePlusThreeMoves={canUsePlusMoves}
@@ -1428,23 +1500,9 @@ export function GameBoard({
             grantRewardedFreeHint();
           }
         }}
-        onRetry={() => {
-          if (isDailyScored) {
-            setDailyLossResultShown(false);
-            switchToDailyPractice();
-          } else {
-            resetLevel();
-          }
-        }}
+        onRetry={resetLevel}
         onRewind={rewind}
-        onHome={() => {
-          if (isDailyScored) {
-            finalizeDailyScoredAttempt();
-            setDailyLossResultShown(true);
-          } else {
-            handleGoHome();
-          }
-        }}
+        onHome={handleGoHome}
       />
 
       {/* Gentle Low-Coins Prompt with Get Coins shortcut to Shop */}

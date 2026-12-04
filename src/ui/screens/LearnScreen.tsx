@@ -141,7 +141,7 @@ export function LearnScreen({
               onBackHome();
             }}
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </IconButton>
           <div>
             <h1 className="font-display text-2xl font-bold leading-tight text-[var(--md-text)]">
@@ -172,14 +172,15 @@ export function LearnScreen({
                     playSfx('tap');
                     onStartLesson(idx);
                   }}
-                  className="group w-full cursor-pointer text-left transition-transform duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)]"
+                  className="group w-full cursor-pointer rounded-[var(--md-radius-md)] text-left transition-transform duration-150 active:scale-[0.985] focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)]"
                 >
                   <Panel
                     raised
-                    className="flex items-center justify-between gap-[var(--md-space-3)] px-[var(--md-space-4)] py-[var(--md-space-3)]"
+                    className="flex min-h-[44px] items-center justify-between gap-[var(--md-space-3)] px-[var(--md-space-4)] py-[var(--md-space-3)]"
                   >
                     <div className="flex min-w-0 items-center gap-[var(--md-space-3)]">
                       <span
+                        aria-hidden="true"
                         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold tabular-nums ${
                           isDone
                             ? 'bg-[var(--md-mint)] text-[var(--md-ink-on-accent)]'
@@ -193,16 +194,19 @@ export function LearnScreen({
                         )}
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate font-display text-base font-bold text-[var(--md-text)]">
+                        <p className="font-display text-base leading-snug font-bold text-[var(--md-text)]">
                           {lesson.title}
                         </p>
-                        <p className="truncate text-xs font-medium text-[var(--md-text-muted)]">
+                        <p className="text-xs leading-snug font-medium text-[var(--md-text-muted)]">
                           {lesson.summary}
                         </p>
                       </div>
                     </div>
 
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--md-surface)] text-[var(--md-text-muted)] group-hover:text-[var(--md-text)]">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--md-surface)] text-[var(--md-text-muted)] group-hover:text-[var(--md-text)]"
+                    >
                       <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                     </span>
                   </Panel>
@@ -217,21 +221,24 @@ export function LearnScreen({
                 playSfx('tap');
                 rulesSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="group w-full cursor-pointer text-left transition-transform duration-150 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)]"
+              className="group w-full cursor-pointer rounded-[var(--md-radius-md)] text-left transition-transform duration-150 active:scale-[0.985] focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)]"
             >
               <Panel
                 raised
-                className="flex items-center justify-between gap-[var(--md-space-3)] border-[var(--md-violet)] px-[var(--md-space-4)] py-[var(--md-space-3)]"
+                className="flex min-h-[44px] items-center justify-between gap-[var(--md-space-3)] border-[var(--md-violet)] px-[var(--md-space-4)] py-[var(--md-space-3)]"
               >
                 <div className="flex min-w-0 items-center gap-[var(--md-space-3)]">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--md-violet)] text-[var(--md-ink-on-violet)]">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--md-violet)] text-[var(--md-ink-on-violet)]"
+                  >
                     <BookOpen className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate font-display text-base font-bold text-[var(--md-text)]">
+                    <p className="font-display text-base leading-snug font-bold text-[var(--md-text)]">
                       Rules at a glance
                     </p>
-                    <p className="truncate text-xs font-medium text-[var(--md-text-muted)]">
+                    <p className="text-xs leading-snug font-medium text-[var(--md-text-muted)]">
                       Illustrated guide to all target rules and special cards
                     </p>
                   </div>

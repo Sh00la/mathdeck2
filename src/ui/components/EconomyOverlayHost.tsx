@@ -162,7 +162,7 @@ export function EconomyOverlayHost() {
           aria-label="DEMO AD"
           className="fixed inset-0 z-[70] flex items-center justify-center bg-[var(--md-bg-top)]/96 p-[var(--md-space-4)] backdrop-blur-sm"
         >
-          <Panel className="flex w-full max-w-[380px] flex-col items-center gap-[var(--md-space-4)] p-[var(--md-space-6)] text-center">
+          <Panel className="flex max-h-[90dvh] w-full max-w-[380px] flex-col items-center gap-[var(--md-space-4)] overflow-y-auto p-[var(--md-space-6)] text-center">
             <span className="rounded-[var(--md-radius-sm)] border border-[var(--md-gold)]/50 bg-[var(--md-gold)]/15 px-[var(--md-space-3)] py-[var(--md-space-1)] font-display text-xs font-bold tracking-widest uppercase text-[var(--md-gold)]">
               DEMO AD
             </span>

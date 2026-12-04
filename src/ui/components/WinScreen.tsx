@@ -193,7 +193,7 @@ export function WinScreen({
                 ? { duration: 0 }
                 : { type: 'spring', stiffness: 320, damping: 28, mass: 0.9 }
             }
-            className="relative z-10 w-full max-w-[448px]"
+            className="relative z-10 max-h-[92dvh] w-full max-w-[448px] overflow-y-auto pt-4"
           >
             <Panel className="relative overflow-visible px-[var(--md-space-4)] pt-[var(--md-space-6)] pb-[var(--md-space-6)] min-[375px]:px-[var(--md-space-6)]">
               {isNewBest && (
@@ -400,7 +400,7 @@ export function WinScreen({
                       onClick={onHome}
                       className="min-h-[48px] min-w-[48px]"
                     >
-                      <Home className="h-5 w-5" />
+                      <Home className="h-5 w-5" aria-hidden="true" />
                     </IconButton>
                   </div>
                 </div>

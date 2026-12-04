@@ -84,13 +84,19 @@ import {
   recordZenLevelPlayed,
   resetProgress,
   spendCoins,
+  updateSavedSettings,
 } from '../../state/save';
+import { applyThemeTokens } from '../../theme';
 import { SettingsProvider } from '../../state/settingsStore';
 import {
+  Card,
   CoachMarkModal,
   DailyResultScreen,
   FairPlayModal,
   LoseScreen,
+  Modal,
+  SettingsPanelContent,
+  TargetCard,
   TutorialOverlay,
   WinScreen,
   ZenWinPanel,
@@ -960,6 +966,96 @@ function runSelfTests(): TestCaseResult[] {
     `month=${monthRollOk}, repeat=${sameDayRepeatOk}, miss=${missedResetOk}, freeze=${freezeOk}, share=${shareOk}, save=${dailySaveOk}`
   );
 
+  // 33b. Daily scoring rule: loss does NOT consume scored attempt; loss then win gives streak 1; 2nd win ignored
+  const lossResult = makeDailyResult(20261205, false);
+  const afterLossPure = recordDailyScoredAttempt(createDefaultDailySave(), {
+    ...lossResult,
+    actionLog: ['draw', 'reject'],
+  });
+  const afterLossThenWinPure = recordDailyScoredAttempt(afterLossPure.nextDaily, {
+    ...makeDailyResult(20261205, true),
+    actionLog: ['clear'],
+  });
+  const afterSecondWinPure = recordDailyScoredAttempt(afterLossThenWinPure.nextDaily, {
+    ...makeDailyResult(20261205, true),
+    stars: 1,
+    movesUsed: 19,
+    actionLog: ['clear'],
+  });
+  const lossThenWinPureOk =
+    afterLossPure.countedAsFirstScored === false &&
+    afterLossPure.nextDaily.currentStreak === 0 &&
+    afterLossPure.nextDaily.results['20261205'] === undefined &&
+    afterLossThenWinPure.countedAsFirstScored === true &&
+    afterLossThenWinPure.nextDaily.currentStreak === 1 &&
+    afterLossThenWinPure.nextDaily.longestStreak === 1 &&
+    afterLossThenWinPure.nextDaily.results['20261205']?.won === true &&
+    afterLossThenWinPure.nextDaily.results['20261205']?.scoredAttempted === true &&
+    afterSecondWinPure.countedAsFirstScored === false &&
+    afterSecondWinPure.nextDaily.currentStreak === 1 &&
+    afterSecondWinPure.nextDaily.results['20261205']?.stars === 3;
+
+  // Extending existing streak after a loss on the next day
+  const day1Win = recordDailyScoredAttempt(createDefaultDailySave(), {
+    ...makeDailyResult(20261207, true),
+    actionLog: ['clear'],
+  }).nextDaily;
+  const day2Loss = recordDailyScoredAttempt(day1Win, {
+    ...makeDailyResult(20261208, false),
+    actionLog: ['draw'],
+  });
+  const day2RetryWin = recordDailyScoredAttempt(day2Loss.nextDaily, {
+    ...makeDailyResult(20261208, true),
+    actionLog: ['clear'],
+  });
+  const streakExtendAfterLossOk =
+    day2Loss.countedAsFirstScored === false &&
+    day2Loss.nextDaily.currentStreak === 1 &&
+    day2RetryWin.countedAsFirstScored === true &&
+    day2RetryWin.nextDaily.currentStreak === 2;
+
+  let lossThenWinSaveOk = false;
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+    const lossSave = recordDailyResult(
+      { ...makeDailyResult(20261206, false), actionLog: ['draw'] },
+      0
+    );
+    const winSave = recordDailyResult(
+      { ...makeDailyResult(20261206, true), actionLog: ['clear'] },
+      30
+    );
+    const repeatWinSave = recordDailyResult(
+      { ...makeDailyResult(20261206, true), stars: 1, actionLog: ['clear'] },
+      10
+    );
+    lossThenWinSaveOk =
+      lossSave.countedAsFirstScored === false &&
+      lossSave.save.coins === 0 &&
+      lossSave.save.daily.currentStreak === 0 &&
+      lossSave.save.daily.results['20261206'] === undefined &&
+      winSave.countedAsFirstScored === true &&
+      winSave.save.coins === 30 &&
+      winSave.save.daily.currentStreak === 1 &&
+      winSave.save.daily.results['20261206']?.won === true &&
+      repeatWinSave.countedAsFirstScored === false &&
+      repeatWinSave.save.coins === 30 &&
+      repeatWinSave.save.daily.currentStreak === 1;
+  } finally {
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+
+  check(
+    'Daily scoring rule: loss then win on same day counts with streak 1; second win does not count',
+    lossThenWinPureOk && streakExtendAfterLossOk && lossThenWinSaveOk,
+    `pure=${lossThenWinPureOk}, extendAfterLoss=${streakExtendAfterLossOk}, save=${lossThenWinSaveOk}`
+  );
+
   // 34. Pair Rush: valid pair ALWAYS exists after init, every refill, and every target rotation; scoring & +2s on 5th chain
   let pairRushInvariantOk = true;
   let totalSimulatedClears = 0;
@@ -1297,6 +1393,67 @@ function runSelfTests(): TestCaseResult[] {
     shopProductsOk
   );
 
+  // 39. Accessibility settings & theme tokens: Colour-blind safe (#2A7DE1/#F28C28/#C2185B), High contrast, Large numerals
+  let a11yTokensOk = false;
+  try {
+    saveBackup = localStorage.getItem(SAVE_KEY);
+    localStorage.removeItem(SAVE_KEY);
+    const freshA11y = migrate({});
+    const savedCb = updateSavedSettings({
+      colorBlindMode: 'colorblind',
+      largeNumerals: true,
+    });
+    const reloadedA11y = loadSave();
+
+    const rootEl = document.documentElement;
+    applyThemeTokens('midnight', 'colorblind', true);
+    const cbMint = rootEl.style.getPropertyValue('--md-mint').trim();
+    const cbGold = rootEl.style.getPropertyValue('--md-gold').trim();
+    const cbCoral = rootEl.style.getPropertyValue('--md-coral').trim();
+    const cbFocus = rootEl.style.getPropertyValue('--md-focus-ring').trim();
+    const cbAttrsOk =
+      rootEl.dataset.colorMode === 'colorblind' &&
+      rootEl.dataset.largeNumerals === 'true' &&
+      rootEl.classList.contains('md-large-numerals');
+
+    applyThemeTokens('daylight', 'high_contrast', false);
+    const hcOuter = rootEl.style.getPropertyValue('--md-card-outer-border').trim();
+    const hcFace = rootEl.style.getPropertyValue('--md-card-face').trim();
+    const hcInk = rootEl.style.getPropertyValue('--md-card-ink').trim();
+    const hcClassOk =
+      rootEl.classList.contains('md-high-contrast') &&
+      rootEl.dataset.colorMode === 'high_contrast' &&
+      !rootEl.classList.contains('md-large-numerals');
+
+    applyThemeTokens('midnight', 'standard', false);
+
+    a11yTokensOk =
+      freshA11y.settings.colorBlindMode === 'standard' &&
+      freshA11y.settings.largeNumerals === false &&
+      savedCb.colorBlindMode === 'colorblind' &&
+      reloadedA11y.settings.largeNumerals === true &&
+      cbMint === '#2A7DE1' &&
+      cbGold === '#F28C28' &&
+      cbCoral === '#C2185B' &&
+      cbFocus.length > 0 &&
+      cbAttrsOk &&
+      hcOuter === '#000000' &&
+      hcFace === '#FFFFFF' &&
+      hcInk === '#000000' &&
+      hcClassOk;
+  } finally {
+    applyThemeTokens('midnight', 'standard', false);
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+  check(
+    'Accessibility tokens & settings: Colour-blind safe (#2A7DE1/#F28C28/#C2185B), High contrast, Large numerals',
+    a11yTokensOk
+  );
+
   return results;
 }
 
@@ -1626,6 +1783,213 @@ function runDailyDomTest(): TestCaseResult {
   } finally {
     root.unmount();
     container.remove();
+  }
+}
+
+function runDailyScoringDomTest(): TestCaseResult {
+  const container = document.createElement('div');
+  container.style.display = 'none';
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const saveBackup = localStorage.getItem(SAVE_KEY);
+
+  try {
+    localStorage.removeItem(SAVE_KEY);
+    const dateKey = 20261210;
+    const base = createSampleLevelState();
+    const dailyBoard: GameState = {
+      ...base,
+      levelNumber: getPuzzleNumber(dateKey),
+      columns: [[{ id: 'dc1', value: 5 }], [], [], [], [], []],
+      stock: [{ id: 'ds1', value: 2 }],
+      waste: null,
+      freeCells: [null, null],
+      selection: [],
+      targets: [{ type: 'SUM_EQ', value: 5 }],
+      movesLeft: 1,
+      movesUsed: 0,
+      par: 1,
+      streak: 0,
+      rewindUsed: false,
+      history: [],
+      status: 'playing',
+    };
+
+    let ctxRef: ReturnType<typeof useGame> | null = null;
+    function DailyProbe() {
+      ctxRef = useGame();
+      return null;
+    }
+
+    const act = (fn: (c: ReturnType<typeof useGame>) => void) => {
+      flushSync(() => {
+        if (ctxRef) fn(ctxRef);
+      });
+    };
+
+    // 1. Leaving mid-game after making a move must NOT consume the scored attempt
+    let exitedMidGame = false;
+    const twoMoveDailyBoard: GameState = {
+      ...dailyBoard,
+      movesLeft: 2,
+    };
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider
+            key="mid-game-playing"
+            initialGame={twoMoveDailyBoard}
+            dailyTarget={{ dateKey, isPractice: false }}
+          >
+            <DailyProbe />
+            <GameBoard
+              onBack={() => {
+                exitedMidGame = true;
+              }}
+              onHome={() => {}}
+            />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+    act((c) => c.drawFromStock());
+    const midGamePlaying =
+      (ctxRef as ReturnType<typeof useGame> | null)?.state.status === 'playing';
+    const backBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Back"]');
+    flushSync(() => {
+      backBtn?.click();
+    });
+    flushSync(() => {
+      root.render(null);
+    });
+    const afterLeaveSave = loadSave();
+    const leaveMidGameUnscoredOk =
+      exitedMidGame &&
+      midGamePlaying &&
+      afterLeaveSave.daily.results[String(dateKey)] === undefined &&
+      afterLeaveSave.daily.currentStreak === 0 &&
+      afterLeaveSave.coins === 0;
+
+    // 2. Re-enter after leaving mid-game, lose -> LoseScreen opens (not DailyResultScreen) & still unscored;
+    //    then retry (stays scored!) and win -> counted with streak 1 & coins awarded!
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider
+            key="reenter-lose-then-win"
+            initialGame={dailyBoard}
+            dailyTarget={{ dateKey, isPractice: false }}
+          >
+            <DailyProbe />
+            <GameBoard onBack={() => {}} onHome={() => {}} />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+
+    // Lose by exhausting the 1 move with a stock draw
+    act((c) => c.drawFromStock());
+    const lostStatusOk =
+      (ctxRef as ReturnType<typeof useGame> | null)?.state.status === 'lost';
+    const loseText = container.textContent ?? '';
+    const showsLoseNotDailyResultOk =
+      loseText.includes('So close!') && !loseText.includes('Share Result');
+    const afterLossSave = loadSave();
+    const lossUnscoredOk =
+      afterLossSave.daily.results[String(dateKey)] === undefined &&
+      afterLossSave.daily.currentStreak === 0 &&
+      afterLossSave.coins === 0;
+
+    // Click Retry on LoseScreen -> resetLevel() keeps isPractice === false (scored retry!)
+    const retryBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Retry'
+    );
+    flushSync(() => {
+      retryBtn?.click();
+    });
+    const retryStaysScoredOk =
+      (ctxRef as ReturnType<typeof useGame> | null)?.dailyLevel?.isPractice === false &&
+      (ctxRef as ReturnType<typeof useGame> | null)?.state.status === 'playing';
+
+    // Win on the retry
+    act((c) => c.selectCard('dc1'));
+    act((c) => c.submitToTarget(0));
+    const afterWinSave = loadSave();
+    const winText = container.textContent ?? '';
+    const winCountedOk =
+      (ctxRef as ReturnType<typeof useGame> | null)?.state.status === 'won' &&
+      winText.includes('Share Result') &&
+      afterWinSave.daily.results[String(dateKey)]?.won === true &&
+      afterWinSave.daily.results[String(dateKey)]?.scoredAttempted === true &&
+      afterWinSave.daily.currentStreak === 1 &&
+      afterWinSave.coins > 0;
+    const coinsAfterFirstWin = afterWinSave.coins;
+
+    // 3. Practice mode & second win on same day stay unscored (no extra coins, streak stays 1)
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider
+            key="second-win-same-day"
+            initialGame={dailyBoard}
+            dailyTarget={{ dateKey, isPractice: false }}
+          >
+            <DailyProbe />
+            <GameBoard onBack={() => {}} onHome={() => {}} />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+    act((c) => c.selectCard('dc1'));
+    act((c) => c.submitToTarget(0));
+    const afterSecondWinSave = loadSave();
+    const secondWinIgnoredOk =
+      afterSecondWinSave.daily.currentStreak === 1 &&
+      afterSecondWinSave.coins === coinsAfterFirstWin;
+
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider
+            key="practice-after-win"
+            initialGame={dailyBoard}
+            dailyTarget={{ dateKey, isPractice: true }}
+          >
+            <DailyProbe />
+            <GameBoard onBack={() => {}} onHome={() => {}} />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+    act((c) => c.selectCard('dc1'));
+    act((c) => c.submitToTarget(0));
+    const afterPracticeSave = loadSave();
+    const practiceUnscoredOk =
+      (ctxRef as ReturnType<typeof useGame> | null)?.coinsAwarded === 0 &&
+      afterPracticeSave.daily.currentStreak === 1 &&
+      afterPracticeSave.coins === coinsAfterFirstWin;
+
+    return {
+      name: 'Daily scoring DOM: mid-game exit & loss stay unscored, retry wins with streak 1, 2nd win & practice stay unscored',
+      passed:
+        leaveMidGameUnscoredOk &&
+        lostStatusOk &&
+        showsLoseNotDailyResultOk &&
+        lossUnscoredOk &&
+        retryStaysScoredOk &&
+        winCountedOk &&
+        secondWinIgnoredOk &&
+        practiceUnscoredOk,
+      detail: `leaveMid=${leaveMidGameUnscoredOk}, lose=${lostStatusOk && showsLoseNotDailyResultOk && lossUnscoredOk}, retry=${retryStaysScoredOk}, win=${winCountedOk}, repeat=${secondWinIgnoredOk}, practice=${practiceUnscoredOk}`,
+    };
+  } finally {
+    root.unmount();
+    container.remove();
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
   }
 }
 
@@ -1993,6 +2357,217 @@ function runEconomyDomTest(): TestCaseResult {
   }
 }
 
+function runAccessibilityDomTest(): TestCaseResult {
+  const container = document.createElement('div');
+  container.style.display = 'none';
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const saveBackup = localStorage.getItem(SAVE_KEY);
+
+  try {
+    localStorage.removeItem(SAVE_KEY);
+
+    // 1. Card & TargetCard ARIA labels + non-colour badges + Large numerals
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <div>
+            <Card
+              value={7}
+              exposed
+              locationLabel="column 3"
+              onClick={() => {}}
+            />
+            <Card
+              value={4}
+              exposed
+              selected
+              largeNumerals
+              locationLabel="column 1"
+              onClick={() => {}}
+            />
+            <Card
+              value={8}
+              kind="locked"
+              keyId="gold"
+              exposed
+              locationLabel="column 2"
+            />
+            <TargetCard
+              label="multiple of 3"
+              shaking
+              onClick={() => {}}
+            />
+          </div>
+        </SettingsProvider>
+      );
+    });
+
+    const card7Btn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Card 7, column 3, selectable"]'
+    );
+    const card4Btn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Card 4, column 1, selected"]'
+    );
+    const card8Locked = container.querySelector(
+      '[aria-label="Card 8, column 2, locked"]'
+    );
+    const targetBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Target: multiple of 3"]'
+    );
+    const card4CenterHtml = card4Btn?.innerHTML ?? '';
+    const card8Text = card8Locked?.textContent ?? '';
+    const targetHasNonColorBadge = Boolean(targetBtn?.querySelector('svg'));
+    const labelsOk =
+      Boolean(card7Btn) &&
+      Boolean(card4Btn) &&
+      card4CenterHtml.includes('text-[1.45rem]') &&
+      Boolean(card8Locked) &&
+      card8Text.includes('A') &&
+      Boolean(targetBtn) &&
+      targetHasNonColorBadge;
+
+    // 2. SettingsPanelContent Colour-blind mode & Large numerals controls
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <SettingsPanelContent />
+        </SettingsProvider>
+      );
+    });
+    const cbSafeRadio = container.querySelector<HTMLButtonElement>(
+      '[role="radiogroup"][aria-label="Colour-blind mode"] button:nth-child(2)'
+    );
+    const largeNumSwitch = container.querySelector<HTMLButtonElement>(
+      'button[role="switch"][aria-label="Large numerals"]'
+    );
+    flushSync(() => {
+      cbSafeRadio?.click();
+      largeNumSwitch?.click();
+    });
+    const settingsControlsOk =
+      cbSafeRadio?.getAttribute('aria-checked') === 'true' &&
+      largeNumSwitch?.getAttribute('aria-checked') === 'true' &&
+      loadSave().settings.colorBlindMode === 'colorblind' &&
+      loadSave().settings.largeNumerals === true;
+
+    // 3. Esc closes dismissible Modal
+    let modalClosed = false;
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <Modal
+            open
+            onClose={() => {
+              modalClosed = true;
+            }}
+            title="Test Modal"
+          >
+            <p>Modal body</p>
+          </Modal>
+        </SettingsProvider>
+      );
+    });
+    flushSync(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+    });
+    const modalEscOk = modalClosed;
+
+    // 4. GameBoard live-region announcements: "Rejected", "Cleared 9", "Level complete, 3 stars"
+    const base = createSampleLevelState();
+    const a11yBoard: GameState = {
+      ...base,
+      columns: [
+        [{ id: 'a4', value: 4 }],
+        [{ id: 'a5', value: 5 }],
+        [{ id: 'a3', value: 3 }],
+        [],
+        [],
+        [],
+      ],
+      stock: [],
+      waste: null,
+      freeCells: [null, null],
+      selection: [],
+      targets: [{ type: 'MULTIPLE_OF', value: 3 }],
+      movesLeft: 10,
+      movesUsed: 0,
+      par: 5,
+      streak: 0,
+      rewindUsed: false,
+      history: [],
+      status: 'playing',
+    };
+
+    let ctxRef: ReturnType<typeof useGame> | null = null;
+    function A11yProbe() {
+      ctxRef = useGame();
+      return null;
+    }
+
+    flushSync(() => {
+      root.render(
+        <SettingsProvider syncAudio={false}>
+          <GameProvider initialGame={a11yBoard} skipSaveRecording>
+            <A11yProbe />
+            <GameBoard onBack={() => {}} />
+          </GameProvider>
+        </SettingsProvider>
+      );
+    });
+
+    const act = (fn: (c: ReturnType<typeof useGame>) => void) => {
+      flushSync(() => {
+        if (ctxRef) fn(ctxRef);
+      });
+    };
+    const readLive = () =>
+      container
+        .querySelector('[data-testid="game-live-announcer"]')
+        ?.textContent?.replace(/\u00A0/g, '')
+        .trim() ?? '';
+
+    // Select 4 (invalid for multiple of 3) -> "Rejected"
+    act((c) => c.selectCard('a4'));
+    act((c) => c.submitToTarget(0));
+    const announcedRejected = readLive() === 'Rejected';
+
+    // Select 5 as well (4 + 5 = 9, multiple of 3) -> "Cleared 9"
+    act((c) => c.selectCard('a5'));
+    act((c) => c.submitToTarget(0));
+    const announcedCleared9 = readLive() === 'Cleared 9';
+
+    // Clear final card 3 -> "Cleared 3. Level complete, 3 stars"
+    act((c) => c.selectCard('a3'));
+    act((c) => c.submitToTarget(0));
+    const finalLive = readLive();
+    const announcedWin3Stars = finalLive.includes('Level complete, 3 stars');
+
+    return {
+      name: 'Accessibility DOM: Card/Target ARIA, non-colour badges, Colour-blind/Large numerals controls, Esc modal, live announcements',
+      passed:
+        labelsOk &&
+        settingsControlsOk &&
+        modalEscOk &&
+        announcedRejected &&
+        announcedCleared9 &&
+        announcedWin3Stars,
+      detail: `labels=${labelsOk}, controls=${settingsControlsOk}, esc=${modalEscOk}, rej=${announcedRejected}, clr9=${announcedCleared9}, win=${announcedWin3Stars}`,
+    };
+  } finally {
+    root.unmount();
+    container.remove();
+    applyThemeTokens('midnight', 'standard', false);
+    if (saveBackup === null) {
+      localStorage.removeItem(SAVE_KEY);
+    } else {
+      localStorage.setItem(SAVE_KEY, saveBackup);
+    }
+  }
+}
+
 export function SelfTestScreen() {
   const syncResults = useMemo(() => runSelfTests(), []);
   const [domResults, setDomResults] = useState<TestCaseResult[]>([]);
@@ -2003,8 +2578,10 @@ export function SelfTestScreen() {
       runEndScreensDomTest(),
       runLearnAndCoachMarkDomTest(),
       runDailyDomTest(),
+      runDailyScoringDomTest(),
       runZenAndPairRushDomTest(),
       runEconomyDomTest(),
+      runAccessibilityDomTest(),
     ]);
   }, []);
 

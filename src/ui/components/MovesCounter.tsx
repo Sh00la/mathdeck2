@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
+import { AlertTriangle } from 'lucide-react';
 import { useSettings } from '../../state/settingsStore';
 
 export interface MovesCounterProps {
@@ -79,22 +80,31 @@ export function MovesCounter({
 
   return (
     <span
-      className={`relative inline-grid place-items-center overflow-hidden font-display text-2xl leading-none font-bold tabular-nums min-[375px]:text-3xl ${colorClass}`}
+      aria-label={`${movesLeft} moves remaining${isLowMoves ? ', low moves' : ''}`}
+      className={`inline-flex items-center gap-1 ${colorClass}`}
     >
-      {roll && (
-        <span
-          key={`out-${roll.nonce}`}
+      {isLowMoves && (
+        <AlertTriangle
           aria-hidden="true"
-          className={`col-start-1 row-start-1 ${exitClass}`}
-        >
-          {roll.prev}
-        </span>
+          className="h-4 w-4 shrink-0 text-[var(--md-coral)]"
+        />
       )}
-      <span
-        key={roll ? `in-${roll.nonce}` : `static-${dealNonce}`}
-        className={`col-start-1 row-start-1 ${roll ? enterClass : ''}`}
-      >
-        {movesLeft}
+      <span className="relative inline-grid place-items-center overflow-hidden font-display text-2xl leading-none font-bold tabular-nums min-[375px]:text-3xl">
+        {roll && (
+          <span
+            key={`out-${roll.nonce}`}
+            aria-hidden="true"
+            className={`col-start-1 row-start-1 ${exitClass}`}
+          >
+            {roll.prev}
+          </span>
+        )}
+        <span
+          key={roll ? `in-${roll.nonce}` : `static-${dealNonce}`}
+          className={`col-start-1 row-start-1 ${roll ? enterClass : ''}`}
+        >
+          {movesLeft}
+        </span>
       </span>
     </span>
   );

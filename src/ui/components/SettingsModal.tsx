@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Eye,
   Lock,
   Music,
   Palette,
@@ -7,13 +8,14 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Type,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { playSfx } from '../../audio';
 import { resetProgress } from '../../state/save';
 import { useSettings } from '../../state/settingsStore';
-import type { ThemePreference } from '../../theme';
+import type { ColorBlindMode, ThemePreference } from '../../theme';
 import { Button } from './Button';
 import { FairPlayModal } from './FairPlayModal';
 import { Modal } from './Modal';
@@ -28,6 +30,12 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
 const PRO_THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'aurora', label: 'Aurora' },
   { value: 'ember', label: 'Ember' },
+];
+
+const COLOR_BLIND_OPTIONS: readonly { value: ColorBlindMode; label: string }[] = [
+  { value: 'standard', label: 'Standard' },
+  { value: 'colorblind', label: 'Colour-blind safe' },
+  { value: 'high_contrast', label: 'High contrast' },
 ];
 
 export interface SettingsPanelContentProps {
@@ -166,7 +174,7 @@ export function SettingsPanelContent({
                   playSfx('tap');
                   updateSettings({ theme: option.value });
                 }}
-                className={`min-h-[44px] cursor-pointer whitespace-nowrap rounded-[var(--md-radius-sm)] px-[var(--md-space-2)] font-display text-xs font-bold transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] min-[375px]:text-sm ${
+                className={`min-h-[44px] cursor-pointer rounded-[var(--md-radius-sm)] px-[var(--md-space-2)] py-1.5 text-center font-display text-xs font-bold leading-tight transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] min-[375px]:text-sm ${
                   active
                     ? 'bg-[var(--md-violet)] text-[var(--md-ink-on-violet)] shadow-[var(--md-shadow-card)]'
                     : 'text-[var(--md-text-muted)] hover:text-[var(--md-text)]'
@@ -198,7 +206,7 @@ export function SettingsPanelContent({
                     onOpenShop();
                   }
                 }}
-                className={`flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--md-radius-sm)] px-[var(--md-space-2)] font-display text-xs font-bold transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] ${
+                className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-[var(--md-radius-sm)] px-[var(--md-space-2)] py-1.5 text-center font-display text-xs font-bold leading-tight transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] ${
                   active
                     ? 'bg-[var(--md-violet)] text-[var(--md-ink-on-violet)] shadow-[var(--md-shadow-card)]'
                     : 'text-[var(--md-text-muted)] hover:text-[var(--md-text)]'
@@ -213,6 +221,47 @@ export function SettingsPanelContent({
                     Pro
                   </span>
                 )}
+              </button>
+            );
+          })}
+        </div>
+      </Panel>
+
+      {/* Colour-blind Mode Selector */}
+      <Panel
+        raised
+        className="flex flex-col gap-[var(--md-space-2)] px-[var(--md-space-4)] py-[var(--md-space-3)]"
+      >
+        <div className="flex items-center gap-[var(--md-space-2)] text-sm">
+          <Eye className="h-4 w-4 text-[var(--md-mint)]" aria-hidden="true" />
+          <span className="font-display font-semibold text-[var(--md-text)]">
+            Colour-blind mode
+          </span>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label="Colour-blind mode"
+          className="grid grid-cols-1 gap-[var(--md-space-1)] rounded-[var(--md-radius-md)] border border-[var(--md-hairline)] bg-[var(--md-surface)] p-[var(--md-space-1)] min-[380px]:grid-cols-3"
+        >
+          {COLOR_BLIND_OPTIONS.map((option) => {
+            const active = settings.colorBlindMode === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  playSfx('tap');
+                  updateSettings({ colorBlindMode: option.value });
+                }}
+                className={`min-h-[44px] cursor-pointer rounded-[var(--md-radius-sm)] px-[var(--md-space-2)] py-1.5 text-center font-display text-xs font-bold leading-tight transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] ${
+                  active
+                    ? 'bg-[var(--md-violet)] text-[var(--md-ink-on-violet)] shadow-[var(--md-shadow-card)]'
+                    : 'text-[var(--md-text-muted)] hover:text-[var(--md-text)]'
+                }`}
+              >
+                {option.label}
               </button>
             );
           })}
@@ -314,6 +363,15 @@ export function SettingsPanelContent({
             updateSettings({ reduceMotion: !settings.reduceMotion })
           }
           icon={<Sparkles className="h-4 w-4" />}
+        />
+        <ToggleRow
+          label="Large numerals"
+          description="30% bigger numbers and bold corners"
+          checked={settings.largeNumerals}
+          onToggle={() =>
+            updateSettings({ largeNumerals: !settings.largeNumerals })
+          }
+          icon={<Type className="h-4 w-4" />}
         />
       </Panel>
 

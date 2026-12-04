@@ -417,8 +417,8 @@ function createInitialStoreState({
       seed: zenTarget?.initialSeed ?? 1,
       presetId: zenTarget?.initialPreset ?? 'easy',
       manualPresetOverride: false,
-      questLevel: null,
-      dailyLevel: null,
+      questLevel: questTarget ?? null,
+      dailyLevel: dailyTarget ?? null,
       zenMode: isZen,
       zenSessionCompleted: 0,
       zenUndoStack: [],
@@ -1216,27 +1216,23 @@ export function GameProvider({
   const finalizeDailyScoredAttempt = useCallback(() => {
     if (skipSaveRecording) return;
     if (!store.dailyLevel || store.dailyLevel.isPractice) return;
+    if (store.game.status !== 'won') return;
     if (recordedDailyRef.current) return;
     recordedDailyRef.current = true;
 
-    const won = store.game.status === 'won';
-    const earnedStars = won
-      ? calculateStars(store.game.movesUsed, store.game.par)
-      : 0;
-    const reward = won
-      ? calculateCoinReward(
-          earnedStars as 1 | 2 | 3,
-          store.game.movesUsed,
-          store.game.par
-        )
-      : 0;
+    const earnedStars = calculateStars(store.game.movesUsed, store.game.par);
+    const reward = calculateCoinReward(
+      earnedStars,
+      store.game.movesUsed,
+      store.game.par
+    );
 
     recordDailyResult(
       {
         dateKey: store.dailyLevel.dateKey,
         puzzleNumber: getPuzzleNumber(store.dailyLevel.dateKey),
         scoredAttempted: true,
-        won,
+        won: true,
         stars: earnedStars,
         movesUsed: store.game.movesUsed,
         par: store.game.par,
@@ -1276,11 +1272,6 @@ export function GameProvider({
     if (store.dailyLevel) {
       if (store.dailyLevel.isPractice) return;
       if (store.game.status === 'won') {
-        finalizeDailyScoredAttempt();
-      } else if (
-        store.game.status === 'lost' &&
-        (store.game.rewindUsed || store.game.history.length === 0)
-      ) {
         finalizeDailyScoredAttempt();
       }
       return;
@@ -1526,9 +1517,8 @@ export function GameProvider({
 
   const switchToDailyPractice = useCallback(() => {
     setLowCoinsPrompt(null);
-    finalizeDailyScoredAttempt();
     dispatch({ type: 'SWITCH_TO_DAILY_PRACTICE' });
-  }, [finalizeDailyScoredAttempt]);
+  }, []);
 
   const nextLevel = useCallback(() => {
     setLowCoinsPrompt(null);

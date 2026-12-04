@@ -73,7 +73,7 @@ export function ZenWinPanel({
                 ? { duration: 0 }
                 : { type: 'spring', stiffness: 280, damping: 28 }
             }
-            className="relative z-10 w-full max-w-[420px]"
+            className="relative z-10 max-h-[92dvh] w-full max-w-[420px] overflow-y-auto"
           >
             <Panel className="px-[var(--md-space-5)] py-[var(--md-space-6)] text-center">
               <div className="flex flex-col items-center gap-[var(--md-space-4)]">
@@ -129,7 +129,7 @@ export function ZenWinPanel({
                       onClick={onHome}
                       className="min-h-[48px] min-w-[48px]"
                     >
-                      <Home className="h-5 w-5" />
+                      <Home className="h-5 w-5" aria-hidden="true" />
                     </IconButton>
                   </div>
                 </div>

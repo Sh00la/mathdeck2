@@ -240,9 +240,16 @@ export function recordDailyScoredAttempt(
   daily: DailySave,
   result: DailyDayResult
 ): { nextDaily: DailySave; countedAsFirstScored: boolean } {
+  if (!result.won) {
+    return {
+      nextDaily: daily,
+      countedAsFirstScored: false,
+    };
+  }
+
   const key = String(result.dateKey);
   const existing = daily.results[key];
-  if (existing?.scoredAttempted) {
+  if (existing?.won) {
     return {
       nextDaily: daily,
       countedAsFirstScored: false,
@@ -252,21 +259,12 @@ export function recordDailyScoredAttempt(
   const normalizedResult: DailyDayResult = {
     ...result,
     scoredAttempted: true,
+    won: true,
   };
   const nextResults: Record<string, DailyDayResult> = {
     ...daily.results,
     [key]: normalizedResult,
   };
-
-  if (!normalizedResult.won) {
-    return {
-      nextDaily: {
-        ...daily,
-        results: nextResults,
-      },
-      countedAsFirstScored: true,
-    };
-  }
 
   let nextStreak = 1;
   let nextFreezes = daily.streakFreezes;

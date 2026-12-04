@@ -91,7 +91,7 @@ export function HomeScreen({
             onClick={onShop}
             disabled={!onShop}
             aria-label={`Coins: ${coins}`}
-            className={`flex min-h-[44px] items-center gap-[var(--md-space-2)] transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] ${
+            className={`flex min-h-[44px] items-center gap-[var(--md-space-2)] rounded-[var(--md-radius-sm)] px-1 transition-transform duration-150 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] ${
               onShop ? 'cursor-pointer active:scale-95' : ''
             }`}
           >
@@ -105,7 +105,7 @@ export function HomeScreen({
             type="button"
             onClick={onDaily}
             aria-label={`Daily streak: ${dailyStreak} days`}
-            className="flex min-h-[44px] cursor-pointer items-center gap-[var(--md-space-1)] transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)]"
+            className="flex min-h-[44px] cursor-pointer items-center gap-[var(--md-space-1)] rounded-[var(--md-radius-sm)] px-1 transition-transform duration-150 active:scale-95 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)]"
           >
             <Flame
               aria-hidden="true"
@@ -124,14 +124,14 @@ export function HomeScreen({
         <div className="flex items-center gap-[var(--md-space-1)]">
           {onStats && (
             <IconButton aria-label="Stats" onClick={onStats}>
-              <BarChart3 className="h-5 w-5" />
+              <BarChart3 className="h-5 w-5" aria-hidden="true" />
             </IconButton>
           )}
           <IconButton
             aria-label="Settings"
             onClick={() => setSettingsOpen(true)}
           >
-            <Settings className="h-5 w-5" />
+            <Settings className="h-5 w-5" aria-hidden="true" />
           </IconButton>
         </div>
       </header>
@@ -176,7 +176,7 @@ export function HomeScreen({
           onClick={onPlay}
           className="w-full"
         >
-          <Play className="h-5 w-5 fill-current" />
+          <Play className="h-5 w-5 fill-current" aria-hidden="true" />
           Play
         </Button>
 

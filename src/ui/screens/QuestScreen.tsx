@@ -103,7 +103,7 @@ function WorldCard({
           ? `World ${world.worldIndex}: ${world.name}, ${starsEarned} of ${maxStars} stars`
           : `World ${world.worldIndex}: ${world.name}, locked`
       }
-      className={`group relative w-full text-left transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] ${
+      className={`group relative w-full text-left transition-transform duration-150 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] ${
         unlocked
           ? 'cursor-pointer active:scale-[0.985]'
           : 'cursor-not-allowed opacity-70'
@@ -130,7 +130,7 @@ function WorldCard({
 
         <div className="flex items-start justify-between gap-[var(--md-space-3)] pl-[var(--md-space-2)]">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-[var(--md-space-2)]">
+            <div className="flex flex-wrap items-center gap-[var(--md-space-2)]">
               <span
                 className="font-display text-xs font-bold tracking-wide uppercase"
                 style={{
@@ -146,7 +146,7 @@ function WorldCard({
               )}
             </div>
 
-            <h2 className="mt-0.5 truncate font-display text-lg font-bold text-[var(--md-text)]">
+            <h2 className="mt-0.5 font-display text-lg leading-tight font-bold break-words text-[var(--md-text)]">
               {world.name}
             </h2>
             <p className="mt-0.5 text-xs font-medium text-[var(--md-text-muted)]">
@@ -314,7 +314,7 @@ export function QuestScreen({
                   setSelectedWorldIndex(null);
                 }}
               >
-                <LayoutGrid className="h-5 w-5" />
+                <LayoutGrid className="h-5 w-5" aria-hidden="true" />
               </IconButton>
               <div className="min-w-0">
                 <p
@@ -323,7 +323,7 @@ export function QuestScreen({
                 >
                   World {worldIndex}
                 </p>
-                <h1 className="truncate font-display text-lg font-bold leading-tight text-[var(--md-text)]">
+                <h1 className="font-display text-lg leading-tight font-bold break-words text-[var(--md-text)]">
                   {activeWorld.name}
                 </h1>
               </div>
@@ -349,7 +349,7 @@ export function QuestScreen({
                   onBackHome();
                 }}
               >
-                <Home className="h-5 w-5" />
+                <Home className="h-5 w-5" aria-hidden="true" />
               </IconButton>
             </div>
           </div>
@@ -496,7 +496,7 @@ export function QuestScreen({
                           ? 'var(--md-text)'
                           : 'var(--md-text-muted)',
                     }}
-                    className={`relative z-10 flex flex-col items-center justify-center rounded-full border-3 font-display font-bold tabular-nums shadow-[var(--md-shadow-card)] transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--md-gold)] ${
+                    className={`relative z-10 flex flex-col items-center justify-center rounded-full border-3 font-display font-bold tabular-nums shadow-[var(--md-shadow-card)] transition-transform duration-150 focus-visible:outline-[3px] focus-visible:outline-offset-3 focus-visible:outline-[var(--md-focus-ring)] ${
                       isBoss ? 'text-xl' : 'text-lg'
                     } ${
                       unlocked
@@ -575,7 +575,7 @@ export function QuestScreen({
               onBackHome();
             }}
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </IconButton>
           <div>
             <h1 className="font-display text-2xl font-bold leading-tight text-[var(--md-text)]">
@@ -601,7 +601,7 @@ export function QuestScreen({
             aria-label="Settings"
             onClick={() => setSettingsOpen(true)}
           >
-            <Settings className="h-5 w-5" />
+            <Settings className="h-5 w-5" aria-hidden="true" />
           </IconButton>
         </div>
       </header>

@@ -57,7 +57,7 @@ function applySettingsSideEffects(
     );
   }
   const resolved = resolveTheme(settings.theme, proUnlocked);
-  applyThemeTokens(resolved);
+  applyThemeTokens(resolved, settings.colorBlindMode, settings.largeNumerals);
   return resolved;
 }
 
@@ -108,7 +108,11 @@ export function SettingsProvider({
     const media = window.matchMedia('(prefers-color-scheme: light)');
     const handleChange = () => {
       const nextResolved = resolveTheme('auto', proUnlocked);
-      applyThemeTokens(nextResolved);
+      applyThemeTokens(
+        nextResolved,
+        settings.colorBlindMode,
+        settings.largeNumerals
+      );
       setResolvedTheme(nextResolved);
     };
 
@@ -118,7 +122,12 @@ export function SettingsProvider({
     }
     media.addListener(handleChange);
     return () => media.removeListener(handleChange);
-  }, [settings.theme, proUnlocked]);
+  }, [
+    settings.theme,
+    settings.colorBlindMode,
+    settings.largeNumerals,
+    proUnlocked,
+  ]);
 
   const updateSettings = useCallback(
     (patch: Partial<GameSettings>) => {

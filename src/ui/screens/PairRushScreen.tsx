@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ArrowLeft, Home, RotateCcw, Trophy, Zap } from 'lucide-react';
+import { ArrowLeft, Check, Home, RotateCcw, Trophy, X, Zap } from 'lucide-react';
 import { duckMusic, playSfx } from '../../audio';
 import {
   PAIR_RUSH_DURATION_MS,
@@ -35,27 +35,30 @@ function getTileTier(value: number): TileTier {
 
 const TIER_STYLES: Record<
   TileTier,
-  { border: string; badgeBg: string; fillVar: string }
+  { border: string; badgeBg: string; inkVar: string; fillVar: string }
 > = {
   mint: {
     border: 'border-[var(--md-mint)]',
     badgeBg: 'bg-[var(--md-mint)]',
+    inkVar: 'text-[var(--md-ink-on-mint)]',
     fillVar: 'var(--md-mint)',
   },
   gold: {
     border: 'border-[var(--md-gold)]',
     badgeBg: 'bg-[var(--md-gold)]',
+    inkVar: 'text-[var(--md-ink-on-gold)]',
     fillVar: 'var(--md-gold)',
   },
   coral: {
     border: 'border-[var(--md-coral)]',
     badgeBg: 'bg-[var(--md-coral)]',
+    inkVar: 'text-[var(--md-ink-on-coral)]',
     fillVar: 'var(--md-coral)',
   },
 };
 
-function TierDot({ tier }: { tier: TileTier }) {
-  const fill = TIER_STYLES[tier].fillVar;
+function TierDot({ tier, isHighContrast }: { tier: TileTier; isHighContrast: boolean }) {
+  const fill = isHighContrast ? 'var(--md-card-ink)' : TIER_STYLES[tier].fillVar;
   return (
     <svg viewBox="0 0 12 12" aria-hidden="true" className="h-3 w-3">
       {tier === 'mint' && (
@@ -64,7 +67,7 @@ function TierDot({ tier }: { tier: TileTier }) {
           cy="6"
           r="4.2"
           fill={fill}
-          stroke="var(--md-ink-on-accent)"
+          stroke="var(--md-card-ink)"
           strokeWidth="1.4"
         />
       )}
@@ -72,7 +75,7 @@ function TierDot({ tier }: { tier: TileTier }) {
         <polygon
           points="6,1.6 10.6,10.2 1.4,10.2"
           fill={fill}
-          stroke="var(--md-ink-on-accent)"
+          stroke="var(--md-card-ink)"
           strokeWidth="1.4"
           strokeLinejoin="round"
         />
@@ -85,7 +88,7 @@ function TierDot({ tier }: { tier: TileTier }) {
           height="8"
           rx="1.5"
           fill={fill}
-          stroke="var(--md-ink-on-accent)"
+          stroke="var(--md-card-ink)"
           strokeWidth="1.4"
         />
       )}
@@ -124,6 +127,15 @@ export function PairRushScreen({
     text: string;
     isTimeBonus: boolean;
   } | null>(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState<{
+    text: string;
+    seq: number;
+  }>({ text: '', seq: 0 });
+  const isHighContrast = settings.colorBlindMode === 'high_contrast';
+
+  const announce = useCallback((text: string) => {
+    setLiveAnnouncement((prev) => ({ text, seq: prev.seq + 1 }));
+  }, []);
 
   const particleLayerRef = useRef<ParticleLayerHandle | null>(null);
   const tileElsRef = useRef<Record<number, HTMLElement | null>>({});
@@ -191,13 +203,14 @@ export function PairRushScreen({
     const result = recordPairRushScore(scoreRef.current);
     setPersonalBest(result.save.pairRush.bestScore);
     setIsNewBest(result.isNewBest);
+    announce(`Time is up. Score ${scoreRef.current}`);
 
     if (result.isNewBest) {
       playSfx('win');
       duckMusic(1.5, 6);
       triggerHaptic('win');
     }
-  }, [isOver]);
+  }, [isOver, announce]);
 
   const handleRetry = useCallback(() => {
     for (const id of timersRef.current) {
@@ -242,6 +255,7 @@ export function PairRushScreen({
       if (result.outcome === 'mismatch') {
         playSfx('reject');
         triggerHaptic('reject');
+        announce('Mismatch');
         const rejected = result.rejectedIndices ?? [];
         setShakingIndices(rejected);
         const timer = window.setTimeout(() => {
@@ -254,6 +268,11 @@ export function PairRushScreen({
       if (result.outcome === 'matched') {
         playSfx('clear');
         triggerHaptic('clear');
+        announce(
+          result.timeBonusMs > 0
+            ? `Matched, plus ${result.pointsAwarded} points, plus 2 seconds`
+            : `Matched, plus ${result.pointsAwarded} points`
+        );
         const streakNum = Math.min(8, result.newChain);
         const streakTimer = window.setTimeout(() => {
           playSfx('streak', { n: streakNum });
@@ -325,14 +344,25 @@ export function PairRushScreen({
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col justify-between gap-[var(--md-space-3)] px-[var(--md-space-3)] py-[var(--md-space-4)] min-[375px]:gap-[var(--md-space-4)] min-[375px]:px-[var(--md-space-4)] min-[375px]:py-[var(--md-space-6)]">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {liveAnnouncement.text
+          ? `${liveAnnouncement.text}${liveAnnouncement.seq % 2 === 1 ? '\u00A0' : ''}`
+          : ''}
+      </div>
+
       {/* Top Bar: Back | Shrinking Timer Ring | Score */}
       <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-[var(--md-space-2)]">
         <div className="flex min-w-0 items-center gap-[var(--md-space-2)]">
           <IconButton aria-label="Back to Home" onClick={onBackHome}>
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </IconButton>
           <div className="min-w-0">
-            <h1 className="truncate font-display text-base font-bold text-[var(--md-text)] min-[375px]:text-lg">
+            <h1 className="font-display text-base leading-tight font-bold break-words text-[var(--md-text)] min-[375px]:text-lg">
               Pair Rush
             </h1>
             <p className="text-[11px] font-semibold tabular-nums text-[var(--md-text-muted)]">
@@ -461,7 +491,9 @@ export function PairRushScreen({
                 onClick={() => handleTileClick(index)}
                 aria-pressed={isSelected}
                 aria-label={`Tile ${tile.value}${isSelected ? ', selected' : ''}`}
-                className={`group relative flex aspect-[3/4] min-h-[68px] w-full cursor-pointer select-none items-center justify-center rounded-[var(--md-radius-md)] border-2 border-[var(--md-card-outer-border)] bg-[var(--md-card-face)] p-[3px] transition-transform duration-[180ms] [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-gold)] motion-reduce:transition-none ${
+                className={`group relative flex aspect-[3/4] min-h-[68px] w-full cursor-pointer select-none items-center justify-center rounded-[var(--md-radius-md)] ${
+                  isHighContrast ? 'md-hc-card border-[3px] border-[#000000]' : 'border-2 border-[var(--md-card-outer-border)]'
+                } bg-[var(--md-card-face)] p-[3px] transition-transform duration-[180ms] [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[var(--md-focus-ring)] motion-reduce:transition-none ${
                   isNew && !reduceMotion ? 'md-card-deal' : ''
                 } ${isShaking ? 'md-shake ring-[3px] ring-[var(--md-danger)]' : ''} ${
                   isSelected
@@ -469,16 +501,44 @@ export function PairRushScreen({
                     : 'shadow-[var(--md-shadow-card)] hover:-translate-y-0.5 motion-reduce:hover:translate-y-0'
                 }`}
               >
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1.5 -left-1.5 z-20 flex h-4 w-4 items-center justify-center rounded-full border border-[var(--md-ink-on-gold)] bg-[var(--md-gold)] text-[var(--md-ink-on-gold)] shadow-xs"
+                  >
+                    <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                  </span>
+                )}
+                {isShaking && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1.5 -right-1.5 z-20 flex h-4 w-4 items-center justify-center rounded-full border border-[var(--md-ink-on-coral)] bg-[var(--md-danger)] text-[var(--md-ink-on-coral)] shadow-xs"
+                  >
+                    <X className="h-2.5 w-2.5" strokeWidth={3} />
+                  </span>
+                )}
                 <div
-                  className={`relative flex h-full w-full items-center justify-center rounded-[11px] border-2 ${styles.border}`}
+                  className={`relative flex h-full w-full items-center justify-center rounded-[11px] ${
+                    isHighContrast
+                      ? 'md-hc-card-inner border-[3px] border-[#000000]'
+                      : `border-2 ${styles.border}`
+                  }`}
                 >
                   <span
-                    className={`flex min-w-[60%] items-center justify-center rounded-[var(--md-radius-sm)] px-[6px] py-[4px] font-display text-2xl leading-none font-bold tabular-nums text-[var(--md-ink-on-accent)] sm:text-3xl ${styles.badgeBg}`}
+                    className={`flex min-w-[60%] items-center justify-center rounded-[var(--md-radius-sm)] px-[6px] py-[4px] font-display leading-none font-bold tabular-nums ${
+                      settings.largeNumerals
+                        ? 'text-[1.95rem] sm:text-[2.45rem]'
+                        : 'text-2xl sm:text-3xl'
+                    } ${
+                      isHighContrast
+                        ? 'md-hc-badge bg-[#000000] text-[#FFFFFF]'
+                        : `${styles.badgeBg} ${styles.inkVar}`
+                    }`}
                   >
                     {tile.value}
                   </span>
                   <span className="absolute right-[4px] bottom-[4px]">
-                    <TierDot tier={tier} />
+                    <TierDot tier={tier} isHighContrast={isHighContrast} />
                   </span>
                 </div>
               </button>
@@ -522,7 +582,7 @@ export function PairRushScreen({
                   ? { duration: 0 }
                   : { type: 'spring', stiffness: 320, damping: 28 }
               }
-              className="relative z-10 w-full max-w-[420px]"
+              className="relative z-10 max-h-[92dvh] w-full max-w-[420px] overflow-y-auto pt-4"
             >
               <Panel className="relative overflow-visible px-[var(--md-space-5)] py-[var(--md-space-6)] text-center">
                 {isNewBest && (
@@ -598,7 +658,7 @@ export function PairRushScreen({
                       onClick={onBackHome}
                       className="min-h-[48px] min-w-[48px]"
                     >
-                      <Home className="h-5 w-5" />
+                      <Home className="h-5 w-5" aria-hidden="true" />
                     </IconButton>
                   </div>
                 </div>

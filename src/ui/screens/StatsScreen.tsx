@@ -65,10 +65,10 @@ export function StatsScreen({ onBack, onOpenShop }: StatsScreenProps) {
               onBack();
             }}
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </IconButton>
           <div className="min-w-0">
-            <h1 className="truncate font-display text-2xl font-bold leading-tight text-[var(--md-text)]">
+            <h1 className="font-display text-2xl font-bold leading-tight break-words text-[var(--md-text)]">
               Stats
             </h1>
             <p className="text-xs font-semibold text-[var(--md-text-muted)]">

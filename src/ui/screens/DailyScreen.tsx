@@ -86,7 +86,7 @@ export function DailyScreen({
   const currentStreak = getEffectiveStreak(dailySave, todayKey);
   const calendarDays = getRecentDailyCalendar(dailySave, todayKey, 14);
   const todayResult = dailySave.results[String(todayKey)] ?? null;
-  const hasScoredAttempt = Boolean(todayResult?.scoredAttempted);
+  const hasScoredAttempt = Boolean(todayResult?.won && todayResult?.scoredAttempted);
 
   return (
     <div className="flex min-h-dvh w-full flex-col gap-[var(--md-space-4)] px-[var(--md-space-4)] py-[var(--md-space-6)]">
@@ -100,13 +100,13 @@ export function DailyScreen({
               onBackHome();
             }}
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </IconButton>
           <div className="min-w-0">
-            <h1 className="truncate font-display text-2xl font-bold leading-tight text-[var(--md-text)]">
+            <h1 className="font-display text-2xl font-bold leading-tight text-[var(--md-text)]">
               Daily Deck
             </h1>
-            <p className="truncate text-xs font-semibold tabular-nums text-[var(--md-text-muted)]">
+            <p className="text-xs leading-snug font-semibold tabular-nums text-[var(--md-text-muted)]">
               Daily #{puzzleNumber} · {weekdayLabel} · {difficulty.label}
             </p>
           </div>
@@ -152,7 +152,7 @@ export function DailyScreen({
           {!hasScoredAttempt ? (
             <div className="flex flex-col gap-[var(--md-space-3)]">
               <p className="text-xs leading-relaxed font-medium text-[var(--md-text-muted)]">
-                You get one scored attempt per day. After finishing, you can practise today&apos;s board as many times as you like.
+                Win today&apos;s board to record your scored attempt and extend your streak. After winning, you can practise today&apos;s board as many times as you like.
               </p>
               <Button
                 variant="primary"
@@ -377,11 +377,17 @@ export function DailyScreen({
                           className="h-3 w-3 text-[var(--md-coral)]"
                         />
                       ) : day.isToday ? (
-                        <span className="text-[10px] leading-none font-bold text-[var(--md-gold)]">
+                        <span
+                          aria-hidden="true"
+                          className="text-[10px] leading-none font-bold text-[var(--md-gold)]"
+                        >
                           •
                         </span>
                       ) : (
-                        <span className="text-[10px] leading-none opacity-40">
+                        <span
+                          aria-hidden="true"
+                          className="text-[10px] leading-none opacity-40"
+                        >
                           –
                         </span>
                       )}

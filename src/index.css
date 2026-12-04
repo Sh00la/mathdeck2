@@ -14,6 +14,29 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  *:focus-visible {
+    outline: 3px solid var(--md-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+html.md-high-contrast .md-hc-card {
+  background-color: #FFFFFF !important;
+  border-width: 3px !important;
+  border-color: #000000 !important;
+  color: #000000 !important;
+}
+
+html.md-high-contrast .md-hc-card-inner {
+  border-width: 3px !important;
+  border-color: #000000 !important;
+}
+
+html.md-high-contrast .md-hc-badge {
+  background-color: #000000 !important;
+  color: #FFFFFF !important;
+  border: 2px solid #000000 !important;
 }
 
 @keyframes midnightDriftA {

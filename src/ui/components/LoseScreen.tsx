@@ -98,7 +98,7 @@ export function LoseScreen({
                 ? { duration: 0 }
                 : { type: 'spring', stiffness: 360, damping: 30, mass: 0.9 }
             }
-            className="relative z-10 w-full max-w-[448px]"
+            className="relative z-10 max-h-[92dvh] w-full max-w-[448px] overflow-y-auto"
           >
             <Panel className="px-[var(--md-space-4)] py-[var(--md-space-6)] min-[375px]:px-[var(--md-space-6)]">
               <div className="flex flex-col items-center gap-[var(--md-space-4)] text-center">

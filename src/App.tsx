@@ -125,6 +125,18 @@ function AppContent({
   const [gameShopOverlayOpen, setGameShopOverlayOpen] = useState(false);
   const [shopReturnScreen, setShopReturnScreen] = useState<Screen>('home');
 
+  useEffect(() => {
+    if (!gameShopOverlayOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setGameShopOverlayOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [gameShopOverlayOpen]);
+
   const navigateTo = useCallback(
     (next: Screen) => {
       const prevRank = SCREEN_RANK[prevScreenRef.current];
@@ -332,7 +344,12 @@ function AppContent({
       </div>
 
       {gameShopOverlayOpen && (
-        <div className="md-bg-gradient fixed inset-0 z-50 flex justify-center overflow-y-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shop"
+          className="md-bg-gradient fixed inset-0 z-50 flex justify-center overflow-y-auto"
+        >
           <div className="w-full max-w-[480px]">
             <ShopScreen
               onBack={() => setGameShopOverlayOpen(false)}
